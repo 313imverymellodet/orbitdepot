@@ -19,13 +19,13 @@ Pack, sort & ship to the stars
 
 **Privacy Policy URL:** https://play.mellovibes.io/privacy
 
-**Content rights:** Does not contain, show or access third-party content. (The KayKit and Kenney 3D models are CC0; the music and sounds are made in the game's code.)
+**Content rights:** Contains third-party content, with the rights to use it: the KayKit and Kenney 3D models (CC0), the Lilita One font (SIL Open Font License) and ads through AdMob. The music and sounds are made in the game's code.
 
 ## Version 1.0
 
-**Promotional text** (158/170, can be changed any time without a new build)
+**Promotional text** (152/170, can be changed any time without a new build)
 ```
-Run the busiest warehouse in orbit! Rack, pick, pack and ship cargo, hire a robot crew and open new depots on Mars and Europa. Claim a daily reward every day.
+Run the busiest warehouse in orbit! Rack, pick, pack and ship cargo, hire a crew and open new depots on Mars and Europa. Claim a daily reward every day.
 ```
 
 **Description** (1,827/4,000)
@@ -84,7 +84,7 @@ Welcome to ORBIT DEPOT! Clock in for your first shift and claim a daily reward e
 ## Screenshot captions (for the framed store images)
 1. Run the busiest depot in orbit
 2. Pick, pack and ship every order
-3. Hire a robot crew to run the floor
+3. Hire a crew to run the floor
 4. Claim a reward every day
 5. Open new depots on Mars and Europa
 
@@ -98,22 +98,27 @@ In-app purchase: "Remove Ads" (remove_ads, non-consumable) is offered on the tit
 Ads: optional rewarded videos only (the Power Pack, doubling offline earnings and the daily reward). No ad ever plays without the player tapping a button. Apple's App Tracking Transparency prompt is shown once at first launch, after Google's consent form where it applies.
 
 Notifications: the game asks for notification permission only after the player claims their first daily reward, and only schedules local reminders (no push server).
+
+Privacy policy: PRIVACY POLICY in Settings on the title screen and in the pause menu.
 ```
 **Sign-in required:** No
 
 ## Age rating answers (expect 4+)
 Cartoon or fantasy violence: None · Realistic violence: None · Sexual content or nudity: None · Profanity or crude humor: None · Alcohol, tobacco or drugs: None · Mature or suggestive themes: None · Horror or fear themes: None · Simulated gambling: None · Contests: None · Unrestricted web access: No · Medical or treatment information: No · User-generated content / messaging: No · In-app purchases: Yes · Advertising: Yes (rewarded, player-initiated)
 
-## App Privacy answers (from IOS.md)
-Data collection: **Yes**, by the AdMob SDK and RevenueCat:
+## App Privacy answers
+Data collection: **Yes**. These come from the privacy manifests in the build (Google Mobile Ads, Google's consent form and RevenueCat). RevenueCat's SDK is in the build, so Apple's privacy report lists it, even though purchases go through Unity IAP until `RevenueCatAppleKey` is set. Check them against the manifests when an SDK is updated.
+
 | Data type | Used for | Linked to user | Used for tracking |
 |---|---|---|---|
-| Identifiers → Device ID | Third-party advertising, Analytics | No | Yes |
-| Location → Coarse location | Third-party advertising | No | No |
-| Usage data → Advertising data | Third-party advertising | No | Yes |
-| Usage data → Product interaction | Analytics | No | No |
+| Identifiers → Device ID | Third-party advertising, Developer's advertising, Analytics | Yes | Yes |
+| Location → Coarse location | Third-party advertising, Developer's advertising, Analytics, App functionality | Yes | No |
+| Usage data → Advertising data | Third-party advertising, Developer's advertising, Analytics | Yes | No |
+| Usage data → Product interaction | Third-party advertising, Developer's advertising, Analytics, App functionality | Yes | No |
 | Purchases → Purchase history | App functionality (restoring NO ADS) | No | No |
-| Diagnostics → Crash data, Performance data | Analytics | No | No |
+| Diagnostics → Crash data | Analytics | No | No |
+| Diagnostics → Performance data | Third-party advertising, Developer's advertising, Analytics, App functionality | No | No |
+| Diagnostics → Other diagnostic data | Third-party advertising, Developer's advertising, Analytics | No | No |
 
 ## In-app purchase to attach to the version
 `remove_ads`, non-consumable, $2.99, display name "Remove Ads", description "Get every reward instantly, no videos." Add it under the version's **In-App Purchases** section before submitting, with its review screenshot (the title screen's NO ADS button works).
