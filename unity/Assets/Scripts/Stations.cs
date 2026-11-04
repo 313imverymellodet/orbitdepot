@@ -698,16 +698,18 @@ public class PowerPack : MonoBehaviour
     public Zone Zone;
     public Sign Card;
     float stay;
+    bool armed;   // only a fresh walk onto the pad counts, not being on it when it unlocks or recharges
 
     void Update()
     {
         var g = Game.I;
-        if (Zone.PlayerIn && g.PowerReady)
+        if (!Zone.PlayerIn) { stay = 0; armed = true; }
+        else if (!g.PowerReady) { stay = 0; armed = false; }
+        else if (armed && g.PowerReady && !UI.I.Blocking)
         {
             stay += Time.deltaTime;
-            if (stay > 0.5f) { stay = -99f; g.RequestPower(); }
+            if (stay > 0.5f) { armed = false; g.RequestPower(); }
         }
-        else if (!Zone.PlayerIn) stay = 0;
         Card.Set(g.PowerLeft > 0 ? "ACTIVE  " + Mathf.CeilToInt(g.PowerLeft) + "s" : g.PowerReady ? (WebBridge.AdsAvailable ? (WebBridge.AdFree ? "BONUS READY · FREE" : "BONUS READY · AD") : "BONUS READY") : "RECHARGING " + UI.Clock(g.PowerCooldown), g.PowerReady);
         Zone.Color = g.PowerLeft > 0 ? Kit.Hex("#8cff9e") : Kit.Hex("#ff5c9a");
     }
@@ -771,6 +773,7 @@ public class Pad : MonoBehaviour
         Zone.Progress = (float)(Paid / Cost);
         if (Tag != null) { Tag.Set(Label, Kit.Money(Math.Ceiling(Cost - Paid))); Tag.Progress = (float)(Paid / Cost); }
         if (!Zone.PlayerIn) { stay = 0; return; }
+        if (UI.I.Blocking) return;   // never spend behind the title, a card or the pause menu
         stay += Time.deltaTime;
         if (stay < 0.25f || Game.I.Money < 1) return;
 
@@ -804,6 +807,7 @@ public class Terminal : MonoBehaviour
     {
         if (Zone.PlayerIn)
         {
+            if (UI.I.Blocking) return;   // opening the panel would close a welcome-back or daily card
             stay += Time.deltaTime;
             if (stay > 0.35f && !opened) { opened = true; UI.I.OpenUpgrades(); }
         }
