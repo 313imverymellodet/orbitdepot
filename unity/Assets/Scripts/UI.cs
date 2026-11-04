@@ -403,6 +403,7 @@ public partial class UI : MonoBehaviour
         modalBlocks = blocking; modalBack = back;
         if (blocking) { var shade = modal.gameObject.AddComponent<Image>(); shade.color = new Color(0.01f, 0.02f, 0.06f, 0.62f); }
         var ms = Fill("safe", modal); ms.gameObject.AddComponent<SafeArea>();
+        if (pauseUI) pauseUI.SetAsLastSibling();   // a card that opens while paused waits under the pause menu
         var card = PanelBox(ms, blocking ? new Vector2(.5f, .5f) : new Vector2(.5f, 0), blocking ? new Vector2(0, -40) : new Vector2(0, h * 0.5f + 60), new Vector2(940, h), Kit.A(Cyan, 0.4f), 0.97f);
         var bgImg = card.GetComponentsInChildren<Image>()[1]; bgImg.raycastTarget = true;
         var top = Img(card, null, new Vector2(.5f, 1), new Vector2(0, -8), new Vector2(860, 6)); top.color = Kit.A(Cyan, 0.8f); top.preserveAspect = false;
@@ -522,8 +523,10 @@ public partial class UI : MonoBehaviour
         removeAdsLabel.fontSize = 28;
         restoreBtn = Button(card, "RESTORE", new Vector2(.5f, 1), new Vector2(0, -905), new Vector2(220, 96), new Color(1, 1, 1, 0.1f), Soft, Ads.RestorePurchases, out var rsl);
         rsl.fontSize = 28;
-        privacyBtn = Button(card, "PRIVACY", new Vector2(.5f, 1), new Vector2(0, -905), new Vector2(220, 96), new Color(1, 1, 1, 0.1f), Soft, Ads.ShowPrivacyOptions, out var pl);
+        privacyBtn = Button(card, "AD CHOICES", new Vector2(.5f, 1), new Vector2(0, -905), new Vector2(220, 96), new Color(1, 1, 1, 0.1f), Soft, Ads.ShowPrivacyOptions, out var pl);
         pl.fontSize = 28;
+        Button(card, "PRIVACY POLICY", new Vector2(.5f, 1), new Vector2(0, -1015), new Vector2(340, 84), new Color(1, 1, 1, 0.1f), Soft, Ads.OpenPrivacyPolicy, out var ppl);
+        ppl.fontSize = 28;
         Txt(card, "Your depot saves automatically", 28, new Vector2(.5f, 0), new Vector2(0, 70), Soft);
         pauseUI.gameObject.SetActive(false);
         Ads.Changed += RefreshAds;

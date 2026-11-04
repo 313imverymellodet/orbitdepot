@@ -9,7 +9,8 @@ public partial class UI
     readonly System.Collections.Generic.List<Image> titleStars = new System.Collections.Generic.List<Image>();
     Button titleNoAds, titleSet;
     Text setSound, setMusic, setVibe;
-    Button setRestore, setPrivacy;
+    Button setRestore, setPolicy, setPrivacy;
+    RectTransform setCard;
     public bool TitleUp => titleUI != null;
 
     void ShowTitle()
@@ -114,9 +115,8 @@ public partial class UI
         titleSettings = Fill("settings", titleUI);
         var dim = titleSettings.gameObject.AddComponent<Image>(); dim.color = new Color(0.01f, 0.02f, 0.06f, 0.7f);
         var ss = Fill("safe", titleSettings); ss.gameObject.AddComponent<SafeArea>();
-        // the card fits the rows that show: RESTORE (iPhone, until the pass is owned) and PRIVACY (where the law asks for it)
-        int extra = (Ads.ShowRestoreButton ? 1 : 0) + (Ads.PrivacyOptionsRequired ? 1 : 0);
-        var card = PanelBox(ss, new Vector2(.5f, .5f), new Vector2(0, -20), new Vector2(860, 680 + extra * 130), Kit.A(Cyan, 0.45f), 0.97f);
+        // RefreshSettings grows the card to fit the rows that show
+        var card = setCard = PanelBox(ss, new Vector2(.5f, .5f), new Vector2(0, -20), new Vector2(860, 680), Kit.A(Cyan, 0.45f), 0.97f);
         var title = Txt(card, "SETTINGS", 64, new Vector2(.5f, 1), new Vector2(0, -90), Color.white); Shadow(title, 3);
         Button(card, "X", new Vector2(1, 1), new Vector2(-70, -74), new Vector2(84, 84), new Color(1, 1, 1, 0.1f), Color.white, CloseSettings, out _);
 
@@ -136,8 +136,9 @@ public partial class UI
         setSound.fontSize = setMusic.fontSize = setVibe.fontSize = 40;
 
         setRestore = Button(card, "RESTORE PURCHASES", new Vector2(.5f, 1), new Vector2(0, -720), new Vector2(640, 110), new Color(1, 1, 1, 0.08f), Soft, Ads.RestorePurchases, out var restoreText);
-        setPrivacy = Button(card, "PRIVACY", new Vector2(.5f, 1), new Vector2(0, Ads.ShowRestoreButton ? -850 : -720), new Vector2(640, 110), new Color(1, 1, 1, 0.08f), Soft, Ads.ShowPrivacyOptions, out var privacyText);
-        restoreText.fontSize = privacyText.fontSize = 32;
+        setPolicy = Button(card, "PRIVACY POLICY", new Vector2(.5f, 1), new Vector2(0, -850), new Vector2(640, 110), new Color(1, 1, 1, 0.08f), Soft, Ads.OpenPrivacyPolicy, out var policyText);
+        setPrivacy = Button(card, "AD CHOICES", new Vector2(.5f, 1), new Vector2(0, -980), new Vector2(640, 110), new Color(1, 1, 1, 0.08f), Soft, Ads.ShowPrivacyOptions, out var privacyText);
+        restoreText.fontSize = policyText.fontSize = privacyText.fontSize = 32;
 
         RefreshSettings();
         StartCoroutine(PopIn(card));
@@ -157,5 +158,14 @@ public partial class UI
         setVibe.text = PlayerPrefs.GetInt("haptics_off", 0) == 1 ? "VIBRATION: OFF" : "VIBRATION: ON";
         setRestore.gameObject.SetActive(Ads.ShowRestoreButton);
         setPrivacy.gameObject.SetActive(Ads.PrivacyOptionsRequired);
+        // stack the rows that show under the switches: consent can change after the card opens
+        float y = -720;
+        foreach (var row in new[] { setRestore, setPolicy, setPrivacy })
+        {
+            if (!row.gameObject.activeSelf) continue;
+            ((RectTransform)row.transform).anchoredPosition = new Vector2(0, y);
+            y -= 130;
+        }
+        setCard.sizeDelta = new Vector2(860, -40 - y);
     }
 }
