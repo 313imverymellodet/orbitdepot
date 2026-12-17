@@ -7,13 +7,13 @@ The iOS app is the same offline game as the Android one: AdMob rewarded videos f
 | App name | ORBIT DEPOT |
 | Bundle ID | `com.mellovibes.orbitdepot` (permanent once uploaded) |
 | Minimum iOS | 15.0, iPhone only (portrait or landscape, full screen; iPads run it in iPhone mode) |
-| In-app purchase | `remove_ads`, non-consumable, $2.99 |
+| In-app purchase | `orbitdepot.remove_ads` (Google Play: `remove_ads`), non-consumable, $2.99 |
 
 ## 1. One-time Apple setup
 
 1. **developer.apple.com → Certificates, IDs & Profiles → Identifiers → +** → App IDs → App → Bundle ID (explicit) `com.mellovibes.orbitdepot`. Leave capabilities at the defaults (In-App Purchase is on by default).
 2. **App Store Connect → Apps → + New App**: iOS, name `ORBIT DEPOT`, the bundle ID above, SKU `orbitdepot`.
-3. In the app: **Monetization → In-App Purchases → +** → Non-Consumable, reference name `Remove Ads`, product ID `remove_ads`, price $2.99, display name "Remove Ads", description "Get every reward instantly, no videos.", plus a review screenshot of the pause menu's NO ADS button. Sign the **Paid Apps agreement** (Business) first, or the product never loads.
+3. In the app: **Monetization → In-App Purchases → +** → Non-Consumable, reference name `Remove Ads`, product ID `orbitdepot.remove_ads` (product IDs must be unique across the Apple account, and Milky Space Diner has `remove_ads`), price $2.99, display name "Remove Ads", description "Get every reward instantly, no videos.", plus a review screenshot of the pause menu's NO ADS button. Sign the **Paid Apps agreement** (Business) first, or the product never loads.
 4. **AdMob → Apps → Add app → iOS** (not listed yet) → name ORBIT DEPOT → add a **Rewarded** ad unit. Paste the iOS app ID and unit ID into `IosAppId` / `IosRewardedId` in `unity/Assets/Scripts/Ads.cs`.
 5. Your **Team ID** (developer.apple.com → Membership, 10 characters) goes in `MV_APPLE_TEAM` so the export turns on automatic signing. It isn't secret.
 
@@ -61,4 +61,4 @@ Haptics and Share work; nothing sits under the notch or the home bar; "Allow tra
 | Screenshots | `store/app-store/iphone-6.3` and `iphone-6.9`. No iPad screenshots: 1.0 is iPhone only |
 | Export compliance | Answered in the build (`ITSAppUsesNonExemptEncryption = NO`) |
 
-Then **Add for Review** with the build, the `remove_ads` in-app purchase attached to the version, and submit. After approval, link the app in AdMob (**Apps → app → Add store**) so full ad serving starts.
+Then **Add for Review** with the build, the `orbitdepot.remove_ads` in-app purchase attached to the version, and submit. After approval, link the app in AdMob (**Apps → app → Add store**) so full ad serving starts.

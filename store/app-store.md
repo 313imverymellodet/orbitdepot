@@ -93,7 +93,7 @@ Welcome to ORBIT DEPOT! Clock in for your first shift and claim a daily reward e
 ```
 ORBIT DEPOT is a single-player offline game; no account or login is needed.
 
-In-app purchase: "Remove Ads" (remove_ads, non-consumable) is offered on the title screen (NO ADS button) and in the pause menu. Restore Purchases is under Settings on the title screen and in the pause menu (the II button, top right during play).
+In-app purchase: "Remove Ads" (orbitdepot.remove_ads, non-consumable) is offered on the title screen (NO ADS button) and in the pause menu. Restore Purchases is under Settings on the title screen and in the pause menu (the II button, top right during play).
 
 Ads: optional rewarded videos only (the Power Pack, doubling offline earnings and the daily reward). No ad ever plays without the player tapping a button. Apple's App Tracking Transparency prompt is shown once at first launch, after Google's consent form where it applies.
 
@@ -121,7 +121,7 @@ Data collection: **Yes**. These come from the privacy manifests in the build (Go
 | Diagnostics → Other diagnostic data | Third-party advertising, Developer's advertising, Analytics | No | No |
 
 ## In-app purchase to attach to the version
-`remove_ads`, non-consumable, $2.99, display name "Remove Ads", description "Get every reward instantly, no videos." Add it under the version's **In-App Purchases** section before submitting, with its review screenshot (the title screen's NO ADS button works).
+`orbitdepot.remove_ads` (unique across the Apple account; Google Play keeps `remove_ads`), non-consumable, $2.99, display name "Remove Ads", description "Get every reward instantly, no videos." Add it under the version's **In-App Purchases** section before submitting, with its review screenshot (the title screen's NO ADS button works).
 
 ## Required images
 | Asset | Size | Count |
