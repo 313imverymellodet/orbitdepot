@@ -226,6 +226,8 @@ public partial class UI : MonoBehaviour
         objText = Txt(objective, "", 36, new Vector2(0, .5f), new Vector2(140, 0), Color.white, TextAnchor.MiddleLeft, 600);
         objText.rectTransform.pivot = new Vector2(0, .5f);
 
+        BuildDailyButtons();
+
         // objective arrow
         arrowRt = Rect("arrow", fx == null ? hud : hud, Vector2.zero, Vector2.zero, new Vector2(96, 96));
         arrowGlow = Img(arrowRt, HudArt.Glow, new Vector2(.5f, .5f), Vector2.zero, new Vector2(170, 170)); arrowGlow.color = Kit.A(Gold, 0.35f);
@@ -464,7 +466,7 @@ public partial class UI : MonoBehaviour
                 double c = r.cost();
                 if (g.Money < c) { Sfx.I.Deny(); return; }
                 g.AddMoney(-c, false);
-                r.buy();
+                r.buy(); g.Progress(MissionType.Buy);
                 g.Persist();
                 Sfx.I.LevelUp(); WebBridge.Vibrate(25);
                 foreach (var a in upgradeRefresh) a();
@@ -559,7 +561,7 @@ public partial class UI : MonoBehaviour
     {
         var g = Game.I;
         return "I'm running " + g.DepotName + " in ORBIT DEPOT and have shipped " + Kit.Money(g.Save.lifetime) + " of cargo across the galaxy. Can you run a faster floor?\n"
-            + (Application.platform == RuntimePlatform.IPhonePlayer ? "https://orbitdepot.vercel.app" : "https://play.google.com/store/apps/details?id=com.mellovibes.orbitdepot");
+            + (Application.platform == RuntimePlatform.IPhonePlayer ? "https://apps.apple.com/app/id6848456851" : "https://play.google.com/store/apps/details?id=com.mellovibes.orbitdepot");
     }
 
     public void Pause()
@@ -651,6 +653,7 @@ public partial class UI : MonoBehaviour
         foreach (var gr in objective.GetComponentsInChildren<Graphic>()) gr.canvasRenderer.SetAlpha(objShown);
 
         foreach (var a in upgradeRefresh) a();
+        RefreshDailyButtons();
     }
 
     float tagScale = 1f;

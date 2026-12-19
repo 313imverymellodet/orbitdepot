@@ -466,7 +466,7 @@ public class PackLine : MonoBehaviour
                 outfeed.Add(new OnBelt { t = parcel, type = Item.Parcel, u = 0 });
                 Sfx.I.Tape();
                 if (PackZone.PlayerIn) Game.I.Tutorial(TutStep.Pack);
-                Game.I.Save.packed++;
+                Game.I.Save.packed++; Game.I.Progress(MissionType.Pack);
             }
         }
         else packT = Mathf.Max(0, packT - dt * 0.5f);
