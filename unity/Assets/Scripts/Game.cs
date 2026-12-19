@@ -27,10 +27,18 @@ public class SaveData
     public double cashPile;
     public float powerLeft, powerCd = -1f, rushLeft;
     public float px, pz; public bool hasPos;
+    // daily reward: the local day it was last claimed (days since 2000-01-01, 0 = never) and that day's slot 0-6
+    public int dailyDay, dailyStreak, streakSaved;   // streakSaved: the day a missed day was rescued
+    // daily missions: the day they were dealt, then one entry per mission
+    public int mDay; public bool mBonus;
+    public List<int> mKind = new List<int>();
+    public List<double> mGoal = new List<double>(), mProg = new List<double>();
+    public List<bool> mClaimed = new List<bool>();
+    public int videos, offerVideos, offerDay;   // videos watched by choice, and when NO ADS was last offered
 }
 
 // ORBIT DEPOT: run a fulfilment floor on a space station. Receive, store, restock, pick, pack, sort, ship.
-public class Game : MonoBehaviour
+public partial class Game : MonoBehaviour
 {
     public static Game I;
 
@@ -105,6 +113,8 @@ public class Game : MonoBehaviour
     {
         I = this;
         Application.targetFrameRate = -1;
+        Mobile.Init();   // phones: native refresh rate (Android otherwise caps at 30), screen stays awake
+        Ads.Init();      // Play build: AdMob rewarded + the Remove Ads pass (no-op elsewhere)
         QualitySettings.shadowDistance = 45f; QualitySettings.shadowCascades = 1;
         QualitySettings.shadowResolution = ShadowResolution.Medium; QualitySettings.antiAliasing = 2;
 
@@ -229,8 +239,27 @@ public class Game : MonoBehaviour
         }
     }
 
-    void OnApplicationPause(bool p) { if (p) Persist(); }
-    void OnApplicationFocus(bool f) { if (!f) Persist(); }
+    // Play build: a call, notification shade or the home button pauses the floor
+    // (not while a rewarded video has the screen: that focus loss is the ad, not the player leaving)
+    void OnApplicationPause(bool p) { if (p) Leave(); else Return(); }
+    void OnApplicationFocus(bool f) { if (!f) Leave(); else Return(); }
+    bool away;
+    float systemPromptUntil;
+    void Leave()
+    {
+        Persist();
+        if (!Mobile.Native || Ads.Showing || Time.unscaledTime < systemPromptUntil) return;   // a rewarded video or iOS's permission prompt takes focus too: that's not leaving
+        away = true;
+        ScheduleReminders();
+        if (UI.I) UI.I.Pause();
+    }
+    void Return()
+    {
+        if (!away) return;
+        away = false;
+        Mobile.CancelNotifications();
+        OfflineEarnings();   // the app was only suspended: Awake won't run again to pay this
+    }
     void OnApplicationQuit() => Persist();
 
     public void SavePad(string id, double paid)
@@ -248,27 +277,98 @@ public class Game : MonoBehaviour
         if (away < 90) return false;
         double amount = Math.Floor(Save.rate * Math.Min(away, 3 * 3600) * 0.35);
         if (amount < 5) return false;
+        offlineOwed += amount; offlineAway += away;
+        return true;
+    }
+
+    // Opened from Update once nothing else is up: Modal would close (and lose) a daily card or an earlier welcome-back.
+    double offlineOwed, offlineAway;
+    void ShowOffline()
+    {
+        double amount = offlineOwed, away = offlineAway;
+        offlineOwed = offlineAway = 0;
         string span = away >= 3600 ? (away / 3600).ToString("0.#") + "h" : Math.Round(away / 60) + " min";
         string body = "Your crew kept shipping for " + span + ".\nYou earned " + Kit.Money(amount) + "!";
         if (WebBridge.AdsAvailable)
-            UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true),
-                "COLLECT 2× (" + Kit.Money(amount * 2) + ")", () => WebBridge.I.ShowRewarded(ok => { AddMoney(ok ? amount * 2 : amount, true); if (ok) WebBridge.Event("ad_offline2x"); }));
-        else UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true));
-        return true;
+            UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true, true),
+                "COLLECT 2× (" + Kit.Money(amount * 2) + ")", () => Rewarded("ad_offline2x", ok => { AddMoney(ok ? amount * 2 : amount, true, true); }));
+        else UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true, true));
+    }
+
+    // ======================================================================
+    // Daily reward: a 7-day streak that pays minutes of current income (day 7 adds a 5-minute Power Pack).
+    // Missing a day starts the streak over; after day 7 it starts again at day 1.
+    static readonly int[] DailyMinutes = { 3, 4, 5, 6, 8, 10, 15 };
+    const float DailyPowerSecs = 300f;
+    int dailyShownOn;   // the day the card last opened, so an app left in memory overnight still offers the next one
+    static int Today => (int)(DateTime.Now.Date - new DateTime(2000, 1, 1)).TotalDays;
+    bool DailyForced => Dev && Application.absoluteURL.Contains("daily=1");   // local dev builds: preview the card
+    public bool DailyReady => DailyForced || Save.tut >= (int)TutStep.Done && Today > Save.dailyDay;
+    int DailySlot => SlotOn(Today);
+    // the streak slot a claim on that day would get: the next one if the last claim was the day before, else day 1
+    int SlotOn(int day) => Save.dailyDay > 0 && (day - Save.dailyDay == 1 || day - Save.dailyDay == 2 && Save.streakSaved == day) ? (Save.dailyStreak + 1) % 7 : 0;
+
+    double DailyAmount(int slot) => Math.Round(Math.Max(60 * DepotMult * (slot + 1), IncomePerMin * DailyMinutes[slot]));
+
+    void OpenDaily()
+    {
+        int slot = DailySlot;
+        var amounts = new double[7];
+        for (int i = 0; i < 7; i++) amounts[i] = DailyAmount(i);
+        UI.I.OpenDaily(slot, amounts, "+ " + Mathf.RoundToInt(DailyPowerSecs / 60) + " MIN POWER PACK (2× PAY)", WebBridge.AdsAvailable, doubled =>
+        {
+            if (doubled) Rewarded("ad_daily2x", ok => ClaimDaily(slot, amounts[slot] * (ok ? 2 : 1)));
+            else ClaimDaily(slot, amounts[slot]);
+        });
+    }
+
+    // amount: what the card showed (the income rate it came from can drop while the card or a video is up)
+    void ClaimDaily(int slot, double amount)
+    {
+        bool first = Save.dailyDay == 0;
+        Save.dailyDay = Today; Save.dailyStreak = slot;
+        AddMoney(amount, true, true);
+        if (slot == 6) PowerLeft = Mathf.Max(PowerLeft, DailyPowerSecs);
+        Sfx.I.LevelUp();
+        UI.I.Celebrate("DAY " + (slot + 1) + " REWARD", "+" + Kit.Money(amount), slot == 6 ? "Streak complete! Power Pack for 5 minutes" : "Come back tomorrow for day " + (slot + 2), Kit.Hex("#FFC93C"));
+        WebBridge.Event("daily_" + (slot + 1));
+        Persist();
+        if (slot == 2) AskForReview();
+        if (first)   // asked once, right after the first reward, so the reminders make sense
+        {
+            systemPromptUntil = Time.unscaledTime + 3f;
+            Mobile.RequestNotifications();
+        }
+    }
+
+    // Local reminders: the crew's offline earnings hit their 3-hour cap, and the next daily reward.
+    void ScheduleReminders()
+    {
+        Mobile.CancelNotifications();
+        if (Save.tut < (int)TutStep.Done) return;
+        if (Save.rate > 0) Mobile.Notify("dock", "The outbound dock is full!", "Your crew at " + DepotName + " shipped for 3 hours while you were away. Come collect the cash.", 3 * 3600);
+        NotifyComeback();
+        var now = DateTime.Now;
+        var at = now.Date.AddDays(Today > Save.dailyDay ? 0 : 1).AddHours(10);   // 10am on the day the next reward unlocks
+        if (at < now.AddMinutes(30)) at = now.Date.AddHours(19) > now.AddMinutes(30) ? now.Date.AddHours(19) : now.Date.AddDays(1).AddHours(10);
+        int next = SlotOn(Today + (at.Date - now.Date).Days);
+        Mobile.Notify("daily", "Day " + (next + 1) + " reward is ready", next == 6 ? "Claim the big one: cash plus a 5-minute Power Pack." : "Clock in and keep your ORBIT DEPOT streak going.", (int)(at - now).TotalSeconds);
     }
 
     // ======================================================================
     // Economy
-    public void AddMoney(double v, bool earned)
+    // lumpSum (offline pay, daily reward): counted as earned, but left out of the income rate that sizes the next payouts
+    public void AddMoney(double v, bool earned, bool lumpSum = false)
     {
         Save.money = Math.Max(0, Save.money + v);
-        if (earned && v > 0) { Save.lifetime += v; Save.pEarned += v; earnedThisSecond += v; UI.I.PunchMoney(); }
+        if (earned && v > 0) { Save.lifetime += v; Save.pEarned += v; if (!lumpSum) { earnedThisSecond += v; Progress(MissionType.Earn, v); } UI.I.PunchMoney(); }
         dirty = true;
     }
 
     public void Shipped(int boxes, double pay)
     {
         Save.pShipped += boxes;
+        Progress(MissionType.Ship, boxes);
         WebBridge.Event("ship_bin", boxes);
         dirty = true;
     }
@@ -294,7 +394,9 @@ public class Game : MonoBehaviour
     {
         if (!PowerReady) return;
         if (!WebBridge.AdsAvailable) { GrantPower(60f, 240f); return; }
-        WebBridge.I.ShowRewarded(ok => { if (ok) { GrantPower(75f, 180f); WebBridge.Event("ad_power"); } });
+        void Watch() => Rewarded("ad_power", ok => { if (ok) GrantPower(75f, 180f); });
+        if (WebBridge.AdFree) { Watch(); return; }
+        UI.I.Confirm("POWER PACK", "2× packing and 2× pay for 75 seconds.", "NO THANKS", null, "POWER UP", Watch);   // a video only ever follows a tap
     }
 
     void GrantPower(float secs, float cooldown)
@@ -830,6 +932,7 @@ public class Game : MonoBehaviour
         WebBridge.Vibrate(40);
         Tutorial(TutStep.Buy);
         NavGrid.MarkDirty();
+        Progress(MissionType.Buy);
         WebBridge.Event("unlock_" + pad.Id, (int)Math.Min(int.MaxValue, pad.Cost));
         RefreshPads();
         Persist();
@@ -863,6 +966,7 @@ public class Game : MonoBehaviour
         Persist();
         Sfx.I.Unlock();
         UI.I.Celebrate("NEW DEPOT", D.name, "Every box ships for 4x more here", D.accent);
+        AskForReview();
     }
 
     // ======================================================================
@@ -984,10 +1088,14 @@ public class Game : MonoBehaviour
     {
         float dt = Time.deltaTime;
         if (Input.GetMouseButtonDown(0) || Input.touchCount > 0 || Input.anyKeyDown) Sfx.I.StartMusic();
+        if (Mobile.Native && Input.GetKeyDown(KeyCode.Escape)) UI.I.Back();   // Android back button
         if (launching) return;
         UpdateOrders(dt);
         UpdateGuidance();
         UpdateQuest();
+        UpdateDaily(dt);
+        if (offlineOwed > 0 && !UI.I.Blocking) ShowOffline();
+        if (dailyShownOn != Today && DailyReady && !UI.I.Blocking) { dailyShownOn = Today; if (StreakAtRisk) OfferStreakSave(); else OpenDaily(); }
         if (PowerLeft > 0) PowerLeft = Mathf.Max(0, PowerLeft - dt); else if (PowerCooldown > 0) PowerCooldown -= dt;
 
         if (AutoPlay && TerminalZone && TerminalZone.PlayerIn && (autoBuyT -= dt) <= 0)
