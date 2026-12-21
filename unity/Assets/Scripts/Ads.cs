@@ -23,8 +23,8 @@ public static class Ads
 {
     // ---- per-game settings (from AdMob → Apps). Google's test IDs until the real ones are pasted in;
     // AndroidBuild.Release and IosBuild refuse to ship them unless -testAds. ----
-    public const string AndroidAppId = "ca-app-pub-3940256099942544~3347511713";
-    public const string AndroidRewardedId = "ca-app-pub-3940256099942544/5224354917";
+    public const string AndroidAppId = "ca-app-pub-1440285360223827~9809379003";
+    public const string AndroidRewardedId = "ca-app-pub-1440285360223827/7291540222";
     public const string IosAppId = "ca-app-pub-1440285360223827~5774639574";
     public const string IosRewardedId = "ca-app-pub-1440285360223827/7002914586";
     public const string RemoveAdsProduct = "remove_ads";   // Play Console and App Store Connect: non-consumable

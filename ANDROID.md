@@ -84,7 +84,7 @@ Create the app at <https://play.google.com/console> → **Create app** → name 
 
 **Monetization** (before the first production release):
 
-1. AdMob → **Apps → Add app** (Android, `com.mellovibes.orbitdepot`) → create a **Rewarded** ad unit. Paste the app ID and rewarded unit ID into `AppId` / `RewardedUnitId` in `unity/Assets/Scripts/Ads.cs`. `AndroidBuild.Release` refuses Google's test IDs unless you pass `-testAds` (internal testing only).
+1. AdMob app and rewarded unit: done. `Ads.cs` has ORBIT DEPOT's real Android IDs (app `ca-app-pub-1440285360223827~9809379003`, rewarded unit `ca-app-pub-1440285360223827/7291540222`). Link the AdMob app to the Play listing once it's published, or ads stay limited. **Never tap your own ads** on a real-ID build: add your phone as a test device in AdMob first.
 2. Play Console → **Monetize → In-app products** → create the non-consumable `remove_ads` at $2.99 and activate it. The app must have been uploaded once (internal testing is enough) before products can be created.
 3. AdMob → **Privacy & messaging** → publish a GDPR consent message for the app, so the consent form shows in the EEA/UK.
 
