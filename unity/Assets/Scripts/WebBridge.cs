@@ -66,6 +66,8 @@ public class WebBridge : MonoBehaviour
     {
 #if UNITY_WEBGL && !UNITY_EDITOR
         SD_Event(name, value);
+#else
+        Mobile.Event(name, value);   // the App Store and Google Play builds: Firebase Analytics
 #endif
     }
 

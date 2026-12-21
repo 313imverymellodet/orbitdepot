@@ -155,6 +155,7 @@ public partial class Game
     void Rewarded(string evt, Action<bool> done)
     {
         bool video = !WebBridge.AdFree;
+        if (video) WebBridge.Event(evt + "_tap");   // tapped; evt itself is logged once the reward is earned
         WebBridge.I.ShowRewarded(ok =>
         {
             if (ok) { WebBridge.Event(evt); if (video) Save.videos++; }
@@ -168,8 +169,9 @@ public partial class Game
     void OfferNoAds()
     {
         Save.offerVideos = Save.videos; Save.offerDay = Today;
+        WebBridge.Event("noads_offer");
         Persist();
-        UI.I.Confirm("SKIP THE VIDEOS?", "NO ADS gives you every video reward instantly, for good. One payment of " + Ads.RemoveAdsPrice + ", no subscription.", "GET NO ADS", Ads.BuyRemoveAds, null, null, "NOT NOW");
+        UI.I.Confirm("SKIP THE VIDEOS?", "NO ADS gives you every video reward instantly, for good. One payment of " + Ads.RemoveAdsPrice + ", no subscription.", "GET NO ADS", () => { WebBridge.Event("noads_offer_buy"); Ads.BuyRemoveAds(); }, null, null, "NOT NOW");
     }
 
     // Apple's own prompt (it decides whether to show, at most 3 times a year). Asked after a new depot, a finished mission set or a day-3 streak.

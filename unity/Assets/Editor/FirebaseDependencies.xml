@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Firebase Analytics for the App Store build (Mobile.Event / MelloNative.mm). "Core" leaves out Apple's advertising ID.
+     The External Dependency Manager adds this pod to the Xcode project's Podfile. -->
+<dependencies>
+  <iosPods>
+    <iosPod name="FirebaseAnalytics/Core" version="12.19.0" />
+  </iosPods>
+</dependencies>

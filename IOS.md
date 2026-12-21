@@ -62,3 +62,12 @@ Haptics and Share work; nothing sits under the notch or the home bar; "Allow tra
 | Export compliance | Answered in the build (`ITSAppUsesNonExemptEncryption = NO`) |
 
 Then **Add for Review** with the build, the `orbitdepot.remove_ads` in-app purchase attached to the version, and submit. After approval, link the app in AdMob (**Apps → app → Add store**) so full ad serving starts.
+
+## 6. Analytics (Firebase)
+
+The App Store build sends gameplay events to Firebase Analytics (project **Mello Vibes Games**, `mello-vibes-games`): tutorial steps, missions, daily rewards, quests, unlocks, video taps and rewards, `video_unavailable` (a video button tapped with no ad loaded) and the NO ADS button, offer and purchase. Firebase adds first opens, sessions, retention and App Store purchases itself, and AdMob ad revenue through the AdMob link. The pod is `FirebaseAnalytics/Core`, which never collects Apple's advertising ID, and ad personalization from analytics is off.
+
+- The config file is **not in git** (it holds the Firebase API key). Keep it at `~/keys/firebase/<game>/GoogleService-Info.plist`, or point `MV_FIREBASE_DIR` at another folder with the same layout. `IosBuild` copies it into the Xcode project; without it the game builds and runs with analytics off (the export log says which).
+- Get the file from Firebase console → Project settings → Your apps → the game's iOS app → GoogleService-Info.plist.
+- See events live: launch with Firebase debug mode on, then Firebase console → Analytics → DebugView.
+- App Store Connect → App Privacy must list analytics use before shipping a build with the config.
