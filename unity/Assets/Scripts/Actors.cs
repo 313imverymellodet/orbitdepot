@@ -39,7 +39,13 @@ public static class Rig
         var anim = root.GetComponentInChildren<Animation>();
         if (!anim) return null;
         anim.cullingType = AnimationCullingType.AlwaysAnimate;
-        foreach (AnimationState s in anim) s.wrapMode = WrapMode.Loop;
+        // Only the cycles loop. Everything else (emotes, interact, pick-up, sit...) is a one-shot: it holds its last frame
+        // so OneShot can cross-fade back out of it, where a looping emote would restart and a Once clip would snap.
+        foreach (AnimationState s in anim)
+        {
+            string n = s.name;
+            s.wrapMode = n == "idle" || n == "walk" || n == "sprint" || n == "holding-both" ? WrapMode.Loop : WrapMode.ClampForever;
+        }
         var hold = anim["holding-both"];
         if (hold != null)
         {
@@ -53,12 +59,16 @@ public static class Rig
         return anim;
     }
 
-    public static void Loco(Animation anim, float speed01, bool carrying, float walkRate = 1.4f)
+    // posing: a one-shot (see OneShot) has the base layer, so idle/walk stay out of its way; the carry layer still tracks the hands.
+    public static void Loco(Animation anim, float speed01, bool carrying, float walkRate = 1.4f, bool posing = false)
     {
         if (!anim) return;
-        string clip = speed01 > 0.08f ? "walk" : "idle";
-        if (!anim.IsPlaying(clip)) anim.CrossFade(clip, 0.15f);
-        if (clip == "walk") anim["walk"].speed = Mathf.Max(0.6f, speed01) * walkRate;
+        if (!posing)
+        {
+            string clip = speed01 > 0.08f ? "walk" : "idle";
+            if (!anim.IsPlaying(clip)) anim.CrossFade(clip, 0.15f);
+            if (clip == "walk") anim["walk"].speed = Mathf.Max(0.6f, speed01) * walkRate;
+        }
         var hold = anim["holding-both"];
         if (hold != null)
         {
@@ -67,24 +77,49 @@ public static class Rig
         }
     }
 
-    static Material hatMat, vestMat;
-    // Warehouse kit: a hard hat (and a hi-vis vest stripe) on a Kenney mini character.
-    public static void Dress(GameObject model, Color hat, Color vest)
+    // Plays `clip` from its start over the base layer, `loops` times, and returns how long that takes (0 when this model
+    // has no such clip: the caller just carries on). The clip does not end itself: the caller keeps Loco(posing: true)
+    // for the returned time, then the next plain Loco cross-fades back to idle/walk from the held last frame.
+    public static float OneShot(Animation anim, string clip, int loops = 1, float speed = 1f, float fade = 0.12f)
     {
-        Transform head = null;
-        foreach (var t in model.GetComponentsInChildren<Transform>()) if (t.name == "head") { head = t; break; }
+        if (!anim) return 0f;
+        var st = anim[clip];
+        if (st == null) return 0f;
+        st.layer = 0;
+        st.wrapMode = loops > 1 ? WrapMode.Loop : WrapMode.ClampForever;
+        st.speed = speed; st.time = 0f;
+        anim.CrossFade(clip, fade);
+        return st.length * loops / Mathf.Max(0.05f, speed);
+    }
+
+    // Warehouse kit on a Kenney mini character: a hard hat on the head bone and a hi-vis vest on the torso bone.
+    // Materials are shared per colour (Crew.Solid): a rebuilt depot dresses everyone again and makes no new ones.
+    // crown: height of the skull top in model units. 0 measures the model instead, which hair buns and caps throw off.
+    public static void Dress(GameObject model, Color hat, Color vest, bool wearVest = true, float crown = 0f)
+    {
+        Transform head = null, torso = null;
+        foreach (var t in model.GetComponentsInChildren<Transform>()) { if (t.name == "head") head = t; else if (t.name == "torso") torso = t; }
         var b = Kit.WorldBounds(model);
+        float s = model.transform.lossyScale.x;
         var hatRoot = new GameObject("hardhat").transform;
-        if (head) { hatRoot.SetParent(head, true); hatRoot.position = new Vector3(head.position.x, b.max.y - 0.08f, head.position.z); }
-        else { hatRoot.SetParent(model.transform, true); hatRoot.position = model.transform.position + Vector3.up * (b.size.y - 0.08f); }
+        if (head) { hatRoot.SetParent(head, true); hatRoot.position = new Vector3(head.position.x, (crown > 0f ? model.transform.position.y + crown * s : b.max.y) - 0.08f, head.position.z); }
+        else { hatRoot.SetParent(model.transform, true); hatRoot.position = model.transform.position + Vector3.up * ((crown > 0f ? crown * s : b.size.y) - 0.08f); }
         hatRoot.rotation = model.transform.rotation;
-        var m = new Material(Shader.Find("Standard")) { color = hat }; m.SetFloat("_Glossiness", 0.55f);
+        var m = Crew.Solid(hat, 0.55f);
         float inv = 1f / Mathf.Max(0.01f, hatRoot.lossyScale.x);
         var dome = Kit.MeshObj("dome", Kit.SphereMesh, m, hatRoot);
         dome.transform.localScale = new Vector3(0.5f, 0.32f, 0.52f) * inv;
         var brim = Kit.MeshObj("brim", Kit.SphereMesh, m, hatRoot);
         brim.transform.localScale = new Vector3(0.62f, 0.035f, 0.66f) * inv;
         brim.transform.localPosition = new Vector3(0, -0.03f, 0.04f) * inv;
+
+        // The vest is one flat box a little bigger than the torso (sizes measured from the models, in model units), riding the
+        // torso bone so it leans and bends with every clip. The body is one skinned mesh on a shared atlas: it cannot be tinted.
+        if (!wearVest || !torso) return;
+        var v = Kit.MeshObj("vest", Crew.BoxMesh, Crew.Solid(vest, 0.2f), torso).transform;
+        v.rotation = model.transform.rotation;
+        v.position = torso.position + model.transform.up * (0.069f * s);
+        v.localScale = new Vector3(0.352f, 0.201f, 0.314f) * (s / Mathf.Max(0.01f, torso.lossyScale.x));
     }
 }
 
@@ -97,6 +132,7 @@ public class Player : MonoBehaviour
     float nextTick, nextCash, yaw;
     Vector3 vel;
     WorldTag maxTag;
+    public int BornFrame;   // the frame this floor was built: crew made in the same frame are restored from the save, not hired
 
     public static Player Create(Transform parent, Vector3 pos)
     {
@@ -104,9 +140,10 @@ public class Player : MonoBehaviour
         root.transform.SetParent(parent, false);
         root.transform.localPosition = pos;
         var p = root.AddComponent<Player>();
+        p.BornFrame = Time.frameCount;
         var m = Kit.Spawn("Characters/character-male-e", Kit.CharScale, root.transform);
         p.anim = Rig.Setup(m);
-        Rig.Dress(m, Kit.Hex("#ffc93c"), Kit.Hex("#ff8a3c"));
+        Rig.Dress(m, Kit.Hex("#ffc93c"), Kit.Hex("#ff8a3c"), false);   // the boss keeps the plain yellow hat: the crew wear the vests
         root.layer = NavGrid.IgnoreLayer;
         p.cc = root.AddComponent<CharacterController>();
         p.cc.radius = 0.32f; p.cc.height = 1.2f; p.cc.center = new Vector3(0, 0.62f, 0); p.cc.stepOffset = 0.2f; p.cc.skinWidth = 0.03f;
@@ -260,7 +297,9 @@ public class Player : MonoBehaviour
 
 // ---------------------------------------------------------------- Crew
 // Hired staff run one leg of the flow on their own: walk to a source zone, load up, walk to a target zone, unload.
-public class Worker : MonoBehaviour
+// This half is the job. Their looks, lines and little reactions are in Crew.cs (the other half of this class): that half
+// only reads what happens here and never moves, routes or times anyone.
+public partial class Worker : MonoBehaviour
 {
     public enum Job { Pally, Restocker, Picker, Packer, Sorter, Forklift, DockCrew }
     public Job Kind;
@@ -299,13 +338,13 @@ public class Worker : MonoBehaviour
             m.transform.localScale = Vector3.one * (1.25f / Mathf.Max(0.01f, Mathf.Max(b.size.x, b.size.z)));
             w.body = m.transform;
             w.speed = 3.0f;
+            w.bot = CrewBot.Attach(root.transform, m.transform, job);
         }
         else
         {
-            string[] looks = { "male-a", "female-b", "male-c", "female-d", "male-f", "female-a", "male-b" };
-            var m = Kit.Spawn("Characters/character-" + looks[(int)job % looks.Length], Kit.CharScale, root.transform);
+            var m = Kit.Spawn("Characters/character-" + Crew.Model(job), Kit.CharScale, root.transform);
             w.anim = Rig.Setup(m);
-            Rig.Dress(m, Kit.Hex("#ffc93c"), Kit.Hex("#9dff6b"));
+            Rig.Dress(m, Crew.Hat(job), Crew.Vest(job), true, Crew.Crown);
             w.body = m.transform;
         }
         var s = new GameObject("Stack");
@@ -322,6 +361,8 @@ public class Worker : MonoBehaviour
             w.tag.Set(null, w.Name + " · " + Title(job)); w.tag.Small = true;
         }
         if (job == Job.Packer) Game.I.Pack.PackerBot = true;
+        // a new hire says hello; crew put back when the floor is (re)built, in the frame the player is made, just get on with it
+        w.InitLife(job != Job.DockCrew && Game.I.Player && Game.I.Player.BornFrame != Time.frameCount);
         return w;
     }
 
@@ -351,7 +392,7 @@ public class Worker : MonoBehaviour
         }
         transform.rotation = Quaternion.Euler(0, yaw, 0);
         Stack.Capacity = vehicle ? 1 : 6 + 2 * Game.I.Save.lvStaff;
-        if (anim) Rig.Loco(anim, Arrived ? 0 : 1, !Stack.Empty);
+        if (anim) Rig.Loco(anim, Arrived ? 0 : 1, !Stack.Empty, 1.4f, Posing);
         if (vehicle && body) body.localPosition = new Vector3(0, Arrived ? 0 : Mathf.Abs(Mathf.Sin(Time.time * 14f)) * 0.03f, 0);
 
         var g = Game.I;
@@ -364,6 +405,7 @@ public class Worker : MonoBehaviour
             case Job.Forklift: Shuttle(g.Sort.LiftZone, () => g.Sort.TakeBin(Stack), g.Out.Zone, () => g.Out.Ship(Stack), () => g.Sort.InBins >= 10 || (g.Sort.InBins > 0 && g.Sort.Chute.Empty && g.Pack.Cart.Empty && idleT > 6f), 0.4f); break;
             case Job.Packer: case Job.DockCrew: StandWork(); break;
         }
+        Life(dt);   // after the job has run: reactions only read the result
     }
 
     void StandWork()
@@ -377,6 +419,7 @@ public class Worker : MonoBehaviour
     void Shuttle(Zone src, Func<bool> take, Zone dst, Func<bool> give, Func<bool> worth, float rate)
     {
         float dt = Time.deltaTime;
+        srcZone = src; dstZone = dst;   // for Crew.cs: "the boss is working this station with me"
         switch (state)
         {
             case 0:

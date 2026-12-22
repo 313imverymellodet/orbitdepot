@@ -45,14 +45,77 @@ public partial class Game : MonoBehaviour
     public static Game I;
 
     // ------------------------------------------------ depots (prestige)
-    struct Depot { public string name; public Color floorA, floorB, line, accent, sky, wall; }
+    // A depot is a theme: deck colours, the ground behind the back wall, the light, the props out there and the floor wordmark.
+    // Props sit at ground level outside the deck (x, z); the trucks drive x = +-10.5 from z 13 to 28, so nothing stands within 2 of that.
+    struct Prop { public string model; public float size, x, z, yaw; }
+    static Prop P(string model, float size, float x, float z, float yaw = 0) => new Prop { model = model, size = size, x = x, z = z, yaw = yaw };
+    struct Depot
+    {
+        public string name; public Color floorA, floorB, line, accent, sky, wall;
+        public Color groundA, groundB, cracks;                 // ground noise from A to B; cracks (alpha 0 = none) are fracture lines drawn over it
+        public float groundGrain, groundGloss; public int groundSeed, craters; public Vector2 groundTiling;
+        public Color sun; public float sunPitch, sunYaw, sunPower, shadow;
+        public Color ambSky, ambSide, ambGround;
+        public Color rock, rockLight, rockDark, crystal;       // the Space kit's rock and crystal materials, repainted to belong on this ground
+        public float crystalGlow;
+        public string mark, markSub; public Color markTint;    // the wordmark painted on the floor
+        public Prop[] props;
+    }
     static readonly Depot[] Depots =
     {
-        new Depot { name = "LUNA DEPOT", floorA = Kit.Hex("#43536f"), floorB = Kit.Hex("#3e4d68"), line = Kit.Hex("#56688a"), accent = Kit.Hex("#ffc93c"), sky = Kit.Hex("#070b18"), wall = Kit.Hex("#1a2540") },
-        new Depot { name = "MARS HUB", floorA = Kit.Hex("#5a4b52"), floorB = Kit.Hex("#54464c"), line = Kit.Hex("#73606a"), accent = Kit.Hex("#ff8a3c"), sky = Kit.Hex("#160810"), wall = Kit.Hex("#2e1d26") },
-        new Depot { name = "EUROPA PORT", floorA = Kit.Hex("#3f5a66"), floorB = Kit.Hex("#3a5460"), line = Kit.Hex("#557784"), accent = Kit.Hex("#5ce1ff"), sky = Kit.Hex("#04121a"), wall = Kit.Hex("#163038") },
+        // grey regolith and craters under a high, cool sun: the lander, the garage and the landing pads
+        new Depot { name = "LUNA DEPOT", floorA = Kit.Hex("#43536f"), floorB = Kit.Hex("#3e4d68"), line = Kit.Hex("#56688a"), accent = Kit.Hex("#ffc93c"), sky = Kit.Hex("#070b18"), wall = Kit.Hex("#1a2540"),
+            groundA = Kit.Hex("#30364a"), groundB = Kit.Hex("#49506a"), groundGrain = 0.04f, groundGloss = 0.05f, groundSeed = 7, craters = 10, groundTiling = new Vector2(8, 3),
+            sun = Kit.Hex("#eef3ff"), sunPitch = 58, sunYaw = -28, sunPower = 0.9f, shadow = 0.5f,
+            ambSky = Kit.Hex("#8a9cc8") * 0.75f, ambSide = Kit.Hex("#5a6a90") * 0.6f, ambGround = Kit.Hex("#1a2238") * 0.6f,
+            rock = Kit.Hex("#474e68"), rockLight = Kit.Hex("#535a76"), rockDark = Kit.Hex("#232838"),
+            mark = "ORBIT DEPOT", markSub = "FULFILLMENT FLOOR", markTint = Color.white,
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Base/basemodule_garage", 6f, 0, 18f, 180), P("Base/structure_tall", 3f, -3.5f, 14.5f), P("Base/solarpanel", 3f, 4f, 14.8f, 20),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+                P("Base/rocks_A", 4f, -19f, 20f), P("Base/lander_B", 4f, 16f, 21f, 30),
+                P("Space/crater", 3.4f, -6f, 22.6f, 40), P("Space/craterLarge", 4.2f, 5.8f, 23.6f),   // real rims in the strip you can see, not only painted ones
+            } },
+        // rust regolith and boulders under a low, warm sun that throws long shadows: a rover, the big dish, fuel barrels
+        new Depot { name = "MARS HUB", floorA = Kit.Hex("#5a4b52"), floorB = Kit.Hex("#54464c"), line = Kit.Hex("#73606a"), accent = Kit.Hex("#ff8a3c"), sky = Kit.Hex("#160810"), wall = Kit.Hex("#2e1d26"),
+            groundA = Kit.Hex("#7a3e2a"), groundB = Kit.Hex("#a85f3a"), groundGrain = 0.03f, groundGloss = 0.05f, groundSeed = 23, craters = 0, groundTiling = new Vector2(7, 3),
+            sun = Kit.Hex("#ffdcb4"), sunPitch = 36, sunYaw = -56, sunPower = 1.15f, shadow = 0.55f,
+            ambSky = Kit.Hex("#c4a696") * 0.75f, ambSide = Kit.Hex("#8c5c4c") * 0.6f, ambGround = Kit.Hex("#3a1c16") * 0.6f,
+            rock = Kit.Hex("#9c5034"), rockLight = Kit.Hex("#b96546"), rockDark = Kit.Hex("#6e3422"),
+            mark = "MARS HUB", markSub = "RED PLANET FREIGHT", markTint = Kit.Hex("#ffcfae"),
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Space/satelliteDish_large", 5.2f, -3.6f, 15.2f, 205),   // tall enough to stand over the back wall
+                P("Space/rover", 2.6f, 2.6f, 19.4f, -35), P("Space/barrels", 2.2f, -0.9f, 18.3f, 15),
+                P("Space/rock_largeA", 4.6f, -5.6f, 22.3f, 20), P("Space/rock_largeB", 4.8f, 5.6f, 23.2f, 75),
+                P("Space/rock_largeA", 4f, 15.6f, 19.2f, 160), P("Space/rock_largeB", 4.4f, -16f, 19.6f, -50),
+                P("Space/rocks_smallA", 3f, 0.6f, 22.4f),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+            } },
+        // pale ice with fracture lines under a high, cold light: glowing cyan crystals and a domed hangar
+        new Depot { name = "EUROPA PORT", floorA = Kit.Hex("#3f5a66"), floorB = Kit.Hex("#3a5460"), line = Kit.Hex("#557784"), accent = Kit.Hex("#5ce1ff"), sky = Kit.Hex("#030d14"), wall = Kit.Hex("#163038"),
+            groundA = Kit.Hex("#7696ab"), groundB = Kit.Hex("#9cb8c6"), cracks = Kit.A(Kit.Hex("#3f6f93"), 0.55f), groundGrain = 0.022f, groundGloss = 0.12f, groundSeed = 41, craters = 0, groundTiling = new Vector2(5, 2),
+            sun = Kit.Hex("#d2e6ff"), sunPitch = 64, sunYaw = -16, sunPower = 0.85f, shadow = 0.45f,
+            ambSky = Kit.Hex("#88bbd9") * 0.75f, ambSide = Kit.Hex("#4a7f99") * 0.6f, ambGround = Kit.Hex("#10303c") * 0.6f,
+            rock = Kit.Hex("#4f7fa0"), rockLight = Kit.Hex("#cfeaf6"), rockDark = Kit.Hex("#3b6482"), crystal = Kit.Hex("#2fd8ff"), crystalGlow = 0.5f,
+            mark = "EUROPA PORT", markSub = "ICE MOON FREIGHT", markTint = Kit.Hex("#c4f1ff"),
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Space/hangar_roundA", 6f, -0.4f, 19f, 180),
+                P("Space/rock_crystalsLargeA", 5.4f, 5f, 15f, 30),       // crystal tips show over the back wall
+                P("Space/satelliteDish", 3.4f, -4.2f, 14.8f, 200),
+                P("Space/rock_crystalsLargeA", 4.8f, -5.6f, 22.2f, 200), P("Space/rock_crystals", 4.4f, 5.6f, 22.6f, 80),
+                P("Space/rock_crystalsLargeA", 4f, 15.4f, 19.2f, 110), P("Space/rock_crystals", 4.2f, -15.8f, 19.8f, 250),
+                P("Space/rocks_smallA", 3f, 1f, 24.4f),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+            } },
     };
-    Depot D => Depots[Save.depot % Depots.Length];
+    public int DepotIndex => Save.depot % Depots.Length;   // 0 Luna, 1 Mars, 2 Europa; later depots loop these three
+    Depot D => Depots[DepotIndex];
     public string DepotName => D.name + (Save.depot >= Depots.Length ? " " + (Save.depot / Depots.Length + 1) : "");
 
     // ------------------------------------------------ state
@@ -140,6 +203,7 @@ public partial class Game : MonoBehaviour
         Cam = Camera.main;
         Cam.fieldOfView = 38f; Cam.nearClipPlane = 0.5f; Cam.farClipPlane = 140f;
         Cam.clearFlags = CameraClearFlags.SolidColor;
+        camBase = Cam.transform.position;
 
         sun = new GameObject("Sun").AddComponent<Light>();
         sun.type = LightType.Directional;
@@ -492,9 +556,11 @@ public partial class Game : MonoBehaviour
         var d = D;
         Cam.backgroundColor = d.sky;
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Kit.Hex("#8a9cc8") * 0.75f;
-        RenderSettings.ambientEquatorColor = Kit.Hex("#5a6a90") * 0.6f;
-        RenderSettings.ambientGroundColor = Kit.Hex("#1a2238") * 0.6f;
+        RenderSettings.ambientSkyColor = d.ambSky;
+        RenderSettings.ambientEquatorColor = d.ambSide;
+        RenderSettings.ambientGroundColor = d.ambGround;
+        sun.transform.rotation = Quaternion.Euler(d.sunPitch, d.sunYaw, 0);   // a lower sun = longer shadows
+        sun.color = d.sun; sun.intensity = d.sunPower; sun.shadowStrength = d.shadow;
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = d.sky;
         RenderSettings.fogStartDistance = 40f; RenderSettings.fogEndDistance = 95f;
 
@@ -533,20 +599,23 @@ public partial class Game : MonoBehaviour
         foreach (var pd in padDefs) if (Save.done.Contains(pd.id) && pd.id != "newdepot") pd.build();
         restoring = false;
         RefreshPads();
+        BuildDressing();   // GameDressing.cs: runs once the shell, stations and restored pads exist (first load and every new depot)
     }
 
     // ---------------------------------------------------------------- shell: deck, back wall with two dock doors, starfield
     void BuildShell(Depot d)
     {
-        var floor = Box(world, new Vector3(0, -0.1f, 0), new Vector3(30f, 0.2f, 22f), null);
+        // none of this ever moves: it lives under one static root so its ~90 boxes draw as one batch per material
+        var shell = new GameObject("Shell").transform; shell.SetParent(world, false);
+        var floor = Box(shell, new Vector3(0, -0.1f, 0), new Vector3(30f, 0.2f, 22f), null);
         var fm = new Material(Shader.Find("Standard")) { mainTexture = Kit.Tiles(64, d.floorA, d.floorB, d.line) };
         fm.mainTextureScale = new Vector2(30f / 2f, 22f / 2f); fm.SetFloat("_Glossiness", 0.35f);
         floor.GetComponent<MeshRenderer>().sharedMaterial = fm;
         // deck edge
         var edge = M(ref trimMat, Kit.Hex("#2a3554"));
-        Box(world, new Vector3(0, -0.35f, -11.1f), new Vector3(30.4f, 0.5f, 0.2f), edge);
-        Box(world, new Vector3(-15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
-        Box(world, new Vector3(15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
+        Box(shell, new Vector3(0, -0.35f, -11.1f), new Vector3(30.4f, 0.5f, 0.2f), edge);
+        Box(shell, new Vector3(-15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
+        Box(shell, new Vector3(15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
 
         // back wall: dark panels, posts, a light strip, two dock openings
         var wm = new Material(Shader.Find("Standard")) { color = d.wall }; wm.SetFloat("_Glossiness", 0.2f);
@@ -556,20 +625,21 @@ public partial class Game : MonoBehaviour
         for (float x = -15f; x < 15f; x += 0.5f)
         {
             bool inGap = false; foreach (var g in gaps) if (Mathf.Abs(x + 0.25f - g) < 2.2f) inGap = true;
-            if (!inGap) Box(world, new Vector3(x + 0.25f, 2.1f, 11.25f), new Vector3(0.5f, 4.2f, 0.3f), wm);
+            if (!inGap) Box(shell, new Vector3(x + 0.25f, 2.1f, 11.25f), new Vector3(0.5f, 4.2f, 0.3f), wm);
         }
-        foreach (var g in gaps) Box(world, new Vector3(g, 3.75f, 11.25f), new Vector3(4.4f, 0.9f, 0.3f), wm);   // lintel over each dock
-        for (float x = -15f; x <= 15f; x += 3f) Box(world, new Vector3(x, 2.1f, 11.05f), new Vector3(0.22f, 4.2f, 0.22f), post);
-        Box(world, new Vector3(0, 4.25f, 11.05f), new Vector3(30.2f, 0.18f, 0.3f), post);
-        for (int i = 0; i < 4; i++) Box(world, new Vector3(-7.5f + i * 5f, 3.3f, 11.07f), new Vector3(2.6f, 0.12f, 0.05f), strip);
+        foreach (var g in gaps) Box(shell, new Vector3(g, 3.75f, 11.25f), new Vector3(4.4f, 0.9f, 0.3f), wm);   // lintel over each dock
+        for (float x = -15f; x <= 15f; x += 3f) Box(shell, new Vector3(x, 2.1f, 11.05f), new Vector3(0.22f, 4.2f, 0.22f), post);
+        Box(shell, new Vector3(0, 4.25f, 11.05f), new Vector3(30.2f, 0.18f, 0.3f), post);
+        for (int i = 0; i < 4; i++) Box(shell, new Vector3(-7.5f + i * 5f, 3.3f, 11.07f), new Vector3(2.6f, 0.12f, 0.05f), strip);
         // side rails
         for (float z = -10.5f; z <= 10.5f; z += 2f)
         {
-            Box(world, new Vector3(-15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
-            Box(world, new Vector3(15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
+            Box(shell, new Vector3(-15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
+            Box(shell, new Vector3(15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
         }
-        Box(world, new Vector3(-15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
-        Box(world, new Vector3(15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        Box(shell, new Vector3(-15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        Box(shell, new Vector3(15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        MakeStatic(shell);
 
         // physics: floor + perimeter
         Collide(new Vector3(0, -0.5f, 0), new Vector3(60, 1, 60));
@@ -578,37 +648,130 @@ public partial class Game : MonoBehaviour
         Collide(new Vector3(0, 1, -11.3f), new Vector3(32, 3, 0.5f));
         Collide(new Vector3(0, 1, 11.3f), new Vector3(32, 3, 0.5f));
 
-        // outside: landing pads, the void with stars
-        var ground = Box(world, new Vector3(0, -0.6f, 24f), new Vector3(70f, 0.2f, 26f), null);
-        var gm = new Material(Shader.Find("Standard")) { mainTexture = Kit.Noise(256, Kit.Hex("#30364a"), Kit.Hex("#49506a"), 0.04f, 7, 10) };
-        gm.mainTextureScale = new Vector2(8, 3); gm.SetFloat("_Glossiness", 0.05f);
-        ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
-        Fit("Base/landingpad_large", 7f, world, new Vector3(-10.5f, -0.5f, 16f));
-        Fit("Base/landingpad_large", 7f, world, new Vector3(10.5f, -0.5f, 16f));
-        Fit("Base/basemodule_garage", 6f, world, new Vector3(0, -0.5f, 18f), 180);
-        Fit("Base/structure_tall", 3f, world, new Vector3(-3.5f, -0.5f, 14.5f));
-        Fit("Base/solarpanel", 3f, world, new Vector3(4f, -0.5f, 14.8f), 20);
-        Fit("Base/containers_C", 3.2f, world, new Vector3(-17.5f, -0.5f, 14f), 90);
-        Fit("Base/containers_D", 3.2f, world, new Vector3(17.5f, -0.5f, 13.5f), -90);
-        Fit("Base/rocks_A", 4f, world, new Vector3(-19f, -0.5f, 20f));
-        Fit("Base/lander_B", 4f, world, new Vector3(16f, -0.5f, 21f), 30);
+        BuildExterior(d);
+
+        // the void with stars (one shared material; they sit above anything the play camera frames)
         var stars = new GameObject("stars").transform; stars.SetParent(world, false);
         var rng = new System.Random(11);
         var starMat = new Material(Kit.UnlitAlpha) { mainTexture = Kit.Glow, color = Color.white };
         for (int i = 0; i < 90; i++)
         {
-            var q = Kit.FloorQuad("star", Kit.Glow, Color.white, 0.25f + (float)rng.NextDouble() * 0.5f, stars, new Vector3(-45 + (float)rng.NextDouble() * 90, 12f + (float)rng.NextDouble() * 22f, 40f + (float)rng.NextDouble() * 10f), 0);
-            q.transform.localRotation = Quaternion.Euler(0, 0, 0);
-            q.sharedMaterial = starMat;
+            float size = 0.25f + (float)rng.NextDouble() * 0.5f;
+            var q = Kit.MeshObj("star", Kit.Quad, starMat, stars);
+            q.transform.localPosition = new Vector3(-45 + (float)rng.NextDouble() * 90, 12f + (float)rng.NextDouble() * 22f, 40f + (float)rng.NextDouble() * 10f);
+            q.transform.localScale = Vector3.one * size;
+            var mr = q.GetComponent<MeshRenderer>(); mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
         }
+        MakeStatic(stars);
+    }
+
+    // ---------------------------------------------------------------- outside the back wall: the ground and the props that say which world this is
+    // The play camera only ever frames the strip z 12..26 behind the wall (and whatever is tall enough to show over it),
+    // so that is where the depot's look is spent. Nothing here has a collider and nothing is inside the nav grid.
+    static Texture2D[] groundTex;   // one per theme, made once: a depot you come back to (they loop) reuses it
+    void BuildExterior(Depot d)
+    {
+        int di = DepotIndex;
+        var ext = new GameObject("Exterior").transform; ext.SetParent(world, false);
+        groundTex ??= new Texture2D[Depots.Length];
+        if (!groundTex[di])
+        {
+            groundTex[di] = Kit.Noise(256, d.groundA, d.groundB, d.groundGrain, d.groundSeed, d.craters);
+            if (d.cracks.a > 0) Cracks(groundTex[di], d.cracks, 7, d.groundSeed + 3);
+        }
+        var ground = Box(ext, new Vector3(0, -0.6f, 24f), new Vector3(70f, 0.2f, 26f), null);
+        var gm = new Material(Shader.Find("Standard")) { mainTexture = groundTex[di] };
+        gm.mainTextureScale = d.groundTiling; gm.SetFloat("_Glossiness", d.groundGloss);
+        ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
+        foreach (var p in d.props)
+        {
+            var go = Fit(p.model, p.size, ext, new Vector3(p.x, -0.5f, p.z), p.yaw);
+            if (p.model.StartsWith("Space/")) Repaint(go, di, d);
+        }
+        MakeStatic(ext);
+    }
+
+    // The Space kit's rocks, craters and crystals come in one rust orange. Each theme repaints them into its own small set of
+    // materials, made once and shared by every prop that uses them (never a copy per renderer).
+    static Material[] rockMats;
+    void Repaint(GameObject go, int di, Depot d)
+    {
+        rockMats ??= new Material[Depots.Length * 4];
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        {
+            var mats = r.sharedMaterials; bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i]; if (!m) continue;
+                string n = m.name;
+                int kind = n.StartsWith("rockTrack") ? 1 : n.StartsWith("rockDark") ? 2 : n.StartsWith("rock") ? 0 : n.StartsWith("crystal") ? 3 : -1;
+                if (kind < 0) continue;
+                Color c = kind == 0 ? d.rock : kind == 1 ? d.rockLight : kind == 2 ? d.rockDark : d.crystal;
+                if (c.a <= 0) continue;   // this theme keeps the kit's own colour
+                var tm = rockMats[di * 4 + kind];
+                if (!tm)
+                {
+                    tm = new Material(m) { color = c };
+                    if (kind == 3 && d.crystalGlow > 0) { tm.EnableKeyword("_EMISSION"); tm.SetColor("_EmissionColor", c * d.crystalGlow); }
+                    rockMats[di * 4 + kind] = tm;
+                }
+                mats[i] = tm; changed = true;
+            }
+            if (changed) r.sharedMaterials = mats;
+        }
+    }
+
+    // Fracture lines for ice: a few long, wandering dark strokes drawn into a ground texture. They wrap, so the tiling shows no seam.
+    static void Cracks(Texture2D t, Color c, int count, int seed)
+    {
+        int n = t.width;
+        var px = t.GetPixels();
+        var rng = new System.Random(seed);
+        for (int i = 0; i < count; i++)
+        {
+            float x = (float)rng.NextDouble() * n, y = (float)rng.NextDouble() * n, a = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float w = 1.2f + (float)rng.NextDouble() * 1.6f;
+            int steps = n + rng.Next(n), r = Mathf.CeilToInt(w);
+            for (int s = 0; s < steps; s++)
+            {
+                a += ((float)rng.NextDouble() - 0.5f) * 0.14f;
+                x += Mathf.Cos(a); y += Mathf.Sin(a);
+                for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++)
+                {
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist > w) continue;
+                    int ix = (((int)x + dx) % n + n) % n, iy = (((int)y + dy) % n + n) % n;
+                    px[iy * n + ix] = Color.Lerp(px[iy * n + ix], c, c.a * 0.5f * (1f - dist / w));
+                }
+            }
+        }
+        for (int i = 0; i < px.Length; i++) px[i].a = 1f;
+        t.SetPixels(px); t.Apply(true);
+    }
+
+    // Dressing that never moves: flagged static and combined, so everything under `root` that shares a material goes out in one draw call.
+    // Only meshes Unity can read at runtime can be combined (the cube and quad primitives). The kit FBXs are imported without
+    // Read/Write, so those props are flagged and share materials but still draw one by one until that import setting is ticked.
+    static readonly List<GameObject> batchList = new List<GameObject>();
+    static void MakeStatic(Transform root)
+    {
+        batchList.Clear();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            t.gameObject.isStatic = true;
+            var mf = t.GetComponent<MeshFilter>();
+            if (mf && mf.sharedMesh && mf.sharedMesh.isReadable) batchList.Add(t.gameObject);
+        }
+        if (batchList.Count > 1) StaticBatchingUtility.Combine(batchList.ToArray(), root.gameObject);
+        batchList.Clear();
     }
 
     // ---------------------------------------------------------------- painted floor: lanes, logo
     void BuildFloorPaint(Depot d)
     {
         var faint = new Color(1, 1, 1, 0.13f);
-        FloorText.Make(world, new Vector3(-1.2f, 0, -4.9f), "ORBIT DEPOT", 150, new Color(1, 1, 1, 0.16f), 0, 2400);
-        FloorText.Make(world, new Vector3(-1.2f, 0, -6.1f), "FULFILLMENT FLOOR", 64, new Color(1, 1, 1, 0.12f), 0, 2400);
+        FloorText.Make(world, new Vector3(-1.2f, 0, -4.9f), d.mark, 150, Kit.A(d.markTint, 0.16f), 0, 2400);
+        FloorText.Make(world, new Vector3(-1.2f, 0, -6.1f), d.markSub, 64, Kit.A(d.markTint, 0.12f), 0, 2400);
         // lanes
         Dashes(new Vector3(-6.5f, 0, -10.4f), new Vector3(-6.5f, 0, 10.2f), Color.white);
         Dashes(new Vector3(1.9f, 0, 2.2f), new Vector3(1.9f, 0, 10.2f), Color.white);
@@ -945,10 +1108,20 @@ public partial class Game : MonoBehaviour
         Sfx.I.Unlock();
         Burst(pos, D.accent);
         Fx.Confetti(pos); Fx.Dust(pos);
+        int crew = Workers.Count;
         pad.OnDone?.Invoke();
+        RefreshDressing();   // GameDressing.cs: the set of built pads just changed
         var def = padDefs.Find(x => x.id == pad.Id);
         bool hire = pad.Label.StartsWith("HIRE");   // not the id: "power" starts with p too
-        if (pad.Id != "newdepot") UI.I.Celebrate(hire ? "NEW CREW" : "UNLOCKED", pad.Label.Replace("HIRE ", "") + (hire ? " HIRED" : ""), def.desc ?? "", D.accent);
+        var recruit = Workers.Count > crew ? Workers[Workers.Count - 1] : null;
+        string sub = def.desc ?? "";
+        if (hire && recruit) { var bio = Crew.Bio(recruit.Kind); if (!string.IsNullOrEmpty(bio)) sub = bio; }   // who just joined, not what the pad does
+        if (pad.Id != "newdepot") UI.I.Celebrate(hire ? "NEW CREW" : "UNLOCKED", pad.Label.Replace("HIRE ", "") + (hire ? " HIRED" : ""), sub, D.accent);
+        // what was just built may be at the edge of the screen or off it: the camera glances over (Glance decides whether it needs to)
+        if (recruit) Glance(recruit.transform.position);
+        else if (pad.Id == "upgrades") Glance(new Vector3(-0.8f, 0, -9.6f));
+        else if (pad.Id == "power" && Power) Glance(Power.transform.position);
+        else if (pad.Id == "rack2" && rackRoot) Glance(rackRoot.position);
         Haptic.Heavy();
         Tutorial(TutStep.Buy);
         NavGrid.MarkDirty();
@@ -968,23 +1141,42 @@ public partial class Game : MonoBehaviour
     IEnumerator NextDepotSeq()
     {
         launching = true;
+        var next = Depots[(Save.depot + 1) % Depots.Length];
         WebBridge.Event("new_depot", Save.depot + 1);
-        UI.I.FloatText(Player.transform.position + Vector3.up * 3f, "OPENING " + Depots[(Save.depot + 1) % Depots.Length].name + "!", Color.white, 60);
+        UI.I.FloatText(Player.transform.position + Vector3.up * 3f, "OPENING " + next.name + "!", Color.white, 60);
         Sfx.I.Whoosh();
+        // lift off; over the last half second the screen fades to the next depot's sky, so the rebuild happens behind it instead of as a cut
+        const float rise = 1.6f, fadeOut = 0.5f;
+        fadeColor = next.sky; fadeRising = true;
         float t = 0;
-        while (t < 1.6f) { t += Time.deltaTime; Cam.transform.position += Vector3.up * Time.deltaTime * 14f; yield return null; }
-        Save.depot++; Save.opened++;
-        Save.money = 0; Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
-        Save.lvSpeed = Save.lvCap = Save.lvProfit = Save.lvStaff = 0;
-        Save.quest = 0; Save.pShipped = 0; Save.pEarned = 0;
-        Save.rate = Save.rateSlow = 0; earnedThisSecond = 0; rateT = 0;   // income starts from nothing here: a break right now can't pay at the old depot's rate
-        Save.ready.Clear(); Save.bulk.Clear(); Save.bins.Clear(); Save.hands.Clear();
-        Save.loose = Save.rackStock = Save.orders = Save.chute = Save.cart = Save.infeed = Save.outfeed = 0; Save.cashPile = 0;
-        launching = false;
-        Pack.Clear();
-        BuildWorld();
-        hadSave = false; RestoreState(); hadSave = true;
-        Persist();
+        while (t < rise)
+        {
+            t += Time.deltaTime;
+            Cam.transform.position += Vector3.up * Time.deltaTime * 14f;
+            fadeA = Mathf.InverseLerp(rise - fadeOut, rise, t);
+            yield return null;   // the last pass leaves the screen fully covered for a frame before the rebuild
+        }
+        try
+        {
+            Save.depot++; Save.opened++;
+            Save.money = 0; Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
+            Save.lvSpeed = Save.lvCap = Save.lvProfit = Save.lvStaff = 0;
+            Save.quest = 0; Save.pShipped = 0; Save.pEarned = 0;
+            Save.rate = Save.rateSlow = 0; earnedThisSecond = 0; rateT = 0;   // income starts from nothing here: a break right now can't pay at the old depot's rate
+            Save.ready.Clear(); Save.bulk.Clear(); Save.bins.Clear(); Save.hands.Clear();
+            Save.loose = Save.rackStock = Save.orders = Save.chute = Save.cart = Save.infeed = Save.outfeed = 0; Save.cashPile = 0;
+            launching = false;
+            Pack.Clear();
+            BuildWorld();
+            hadSave = false; RestoreState(); hadSave = true;
+            Persist();
+        }
+        finally
+        {
+            // whatever happened in there, the cover comes off: two frames held (the rebuild is a long one), then LateUpdate fades it out
+            launching = false; fadeA = 1f; fadeRising = false; fadeHold = 2;
+            camSnap = true; camKick = 0; lookT = -1f;   // the camera starts just above its place in the new depot rather than swooping down from the launch
+        }
         Sfx.I.Unlock();
         Haptic.Heavy();
         UI.I.Celebrate("NEW DEPOT", D.name, "Every box ships for 4x more here", D.accent);
@@ -1243,9 +1435,47 @@ public partial class Game : MonoBehaviour
         WebBridge.Event("quality_drop", (int)fps);
     }
 
+    // ---------------------------------------------------------------- camera
+    // The follow camera plus three small moments, all gentle and none of them ever in the player's way:
+    //   CamKick  a nudge of a few pixels that is gone in ~0.15 s (a bin going out)
+    //   Glance   a build finished near the edge of the screen: the view leans toward it for ~0.6 s and comes back; any input cancels it
+    //   the fade a new depot opens behind a short fade to its sky colour (NextDepotSeq), never a hard cut
+    Vector3 camBase, camFocus;        // the smoothed follow position (kick and glance never feed back into it) and the point it frames
+    bool camSnap;
+    float camKick;
+    float lookT = -1f; Vector3 lookShift;
+    const float LookIn = 0.4f, LookHold = 0.25f, LookOut = 0.45f, LookReach = 3.5f;
+    float fadeA; bool fadeRising; int fadeHold; Color fadeColor;
+    const float FadeIn = 0.55f;
+    Canvas fadeCanvas; UnityEngine.UI.Image fadeImg;
+
+    // A tiny one-shot nudge (world units at the floor; 0.08 is about ten pixels on a phone). Several at once don't add up.
+    public void CamKick(float amount = 0.08f)
+    {
+        if (launching) return;
+        camKick = Mathf.Clamp(amount, camKick, 0.3f);
+    }
+
+    // a hand on the controls: the stick (touch or mouse drag), a key, or the autoplay bot walking
+    bool HandsOn => UI.I.Joy.sqrMagnitude > 0.0001f || Input.touchCount > 0 || Input.anyKey || AutoPlay && Player.Velocity.sqrMagnitude > 0.04f;
+
+    // Lean the view toward something that was just built, but only if it isn't comfortably on screen already,
+    // and never while the player is steering.
+    void Glance(Vector3 at)
+    {
+        if (restoring || launching || !Player || UI.I.Blocking || HandsOn) return;
+        var v = Cam.WorldToViewportPoint(at + Vector3.up * 0.8f);
+        if (v.z > 0 && v.x > 0.16f && v.x < 0.84f && v.y > 0.22f && v.y < 0.84f) return;   // the HUD covers more at the bottom than at the top
+        var to = at - camFocus; to.y = 0;
+        lookShift = Vector3.ClampMagnitude(to * 0.6f, LookReach);   // far enough to bring it in, never a whip pan
+        lookT = 0f;
+    }
+
     void LateUpdate()
     {
+        StepFade();
         if (!Player || launching) return;
+        float dt = Time.deltaTime;
         float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
         // landscape shows nearly the whole floor; portrait (phones) frames the player's part of it and follows closely
         float t = Mathf.InverseLerp(0.46f, 1.4f, aspect);
@@ -1253,10 +1483,52 @@ public partial class Game : MonoBehaviour
         var p = Player.transform.position;
         var focus = new Vector3(Mathf.Clamp(p.x * follow, -Mathf.Lerp(9.5f, 6f, t), Mathf.Lerp(9.5f, 6f, t)), 0,
             Mathf.Clamp(-0.6f + (p.z + 0.6f) * follow, Mathf.Lerp(-1.8f, -5f, t), Mathf.Lerp(5.5f, 3.5f, t)));
-        var off = Quaternion.Euler(Sign.Pitch, 0, 0) * Vector3.back * dist;
-        var want = focus + off;
-        Cam.transform.position = Vector3.Lerp(Cam.transform.position, want, 1f - Mathf.Exp(-Time.deltaTime * 6f));
-        Cam.transform.rotation = Quaternion.Euler(Sign.Pitch, 0, 0);
+        camFocus = focus;
+        if (lookT >= 0f)
+        {
+            lookT += dt;
+            // any input hands the view straight back: the target returns at once and the follow smoothing below carries the camera home
+            if (HandsOn || UI.I.Blocking || lookT >= LookIn + LookHold + LookOut) lookT = -1f;
+            else
+            {
+                float w = lookT < LookIn ? lookT / LookIn : lookT < LookIn + LookHold ? 1f : 1f - (lookT - LookIn - LookHold) / LookOut;
+                focus += lookShift * (w * w * (3f - 2f * w));
+            }
+        }
+        var rot = Quaternion.Euler(Sign.Pitch, 0, 0);
+        var want = focus + rot * Vector3.back * dist;
+        if (camSnap) { camSnap = false; camBase = want + Vector3.up * 2f; }
+        camBase = Vector3.Lerp(camBase, want, 1f - Mathf.Exp(-dt * 6f));
+        if (camKick > 0f) camKick = camKick < 0.002f ? 0f : camKick * Mathf.Exp(-dt * 20f);   // 5% left after 0.15 s
+        Cam.transform.position = camBase + rot * Vector3.down * camKick;
+        Cam.transform.rotation = rot;
+    }
+
+    // The full-screen fade: a plain image on its own overlay canvas above the HUD, with no raycaster, so it never takes a touch.
+    // NextDepotSeq raises fadeA; from there this lowers it again, on unscaled time, so it can never be left up.
+    void StepFade()
+    {
+        if (fadeA <= 0f) return;   // the usual case: nothing to do, nothing drawn
+        if (!fadeRising)
+        {
+            if (fadeHold > 0) fadeHold--;
+            else fadeA = Mathf.Max(0f, fadeA - Mathf.Min(Time.unscaledDeltaTime, 0.05f) / FadeIn);
+        }
+        float a = UI.I.Paused ? 0f : fadeA * fadeA * (3f - 2f * fadeA);   // the pause menu is never hidden behind it
+        if (a <= 0f) { if (fadeCanvas) fadeCanvas.enabled = false; return; }
+        if (!fadeCanvas)
+        {
+            var go = new GameObject("Fade", typeof(RectTransform));
+            fadeCanvas = go.AddComponent<Canvas>();
+            fadeCanvas.renderMode = RenderMode.ScreenSpaceOverlay; fadeCanvas.sortingOrder = 1000;
+            var img = new GameObject("cover", typeof(RectTransform));
+            img.transform.SetParent(go.transform, false);
+            var rt = (RectTransform)img.transform; rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
+            fadeImg = img.AddComponent<UnityEngine.UI.Image>(); fadeImg.raycastTarget = false;
+        }
+        fadeCanvas.enabled = true;
+        if (fadeImg.color != fadeColor) fadeImg.color = fadeColor;
+        fadeImg.canvasRenderer.SetAlpha(a);
     }
 
     // dev: SendMessage("Game", "DevLog", "")

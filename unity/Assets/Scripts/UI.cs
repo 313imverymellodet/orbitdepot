@@ -18,6 +18,11 @@ public class WorldTag
     public bool Alive = true;
     public float Progress = -1f;
     public bool Small { set { if (value) Style = Kind.Name; } }
+    // Scratch for UI's tag loop (it owns these): the pop-in, "is near the player", and this frame's screen box.
+    public float Shown;
+    public bool Near, On;
+    public float Sx, Sy, Hw, Hh, Ny, Lift;   // Ny: where it would sit untouched; Lift: how far the push-apart has raised it
+    public int Rank;   // who gives way when two tags collide: 0 crew name, 1 pad price, 2 the player's own (never moves)
 
     public void Set(string title, string value)
     {
@@ -292,7 +297,7 @@ public partial class UI : MonoBehaviour
     // ---------------- floating text ----------------
     // Labels and bills are pooled and stepped from LateUpdate (TickFx): nothing is created or destroyed per call
     // once the pools have warmed up, and there is no coroutine per label.
-    class FloatItem { public RectTransform rt; public Image bg; public Text t; public Vector3 world; public Color c; public float k; public int born; }
+    class FloatItem { public RectTransform rt; public Image bg; public Text t; public Vector3 world; public Color c; public float k, fit; public int born; }
     readonly List<FloatItem> floats = new List<FloatItem>();
     readonly Stack<FloatItem> floatPool = new Stack<FloatItem>();
 
@@ -315,6 +320,7 @@ public partial class UI : MonoBehaviour
             Shadow(f.t, 2);
         }
         f.rt.sizeDelta = new Vector2(f.t.preferredWidth + 48, size * 1.55f);
+        f.fit = Mathf.Min(1f, (root.rect.width - 32f) / f.rt.sizeDelta.x);   // a line wider than the screen is scaled to fit it
         f.world = world; f.c = c; f.k = 0; f.born = Time.frameCount;
         StepFloat(f);
         floats.Add(f);
@@ -326,9 +332,11 @@ public partial class UI : MonoBehaviour
         f.k += Time.unscaledDeltaTime / 1.3f;
         float k = f.k;
         var sp = Game.I.Cam.WorldToScreenPoint(f.world);
+        // a long line (a shipping manifest) that would be cut by a screen edge slides inward
+        sp.x = EdgeSlide(sp.x, f.rt.sizeDelta.x * 0.5f * f.fit * canvas.scaleFactor + 8f);
         f.rt.position = sp + Vector3.up * (Mathf.Sqrt(k) * 150f * canvas.scaleFactor);
         float s = k < 0.12f ? Mathf.Lerp(0.4f, 1.12f, k / 0.12f) : Mathf.Lerp(1.12f, 1f, (k - 0.12f) * 4f);
-        f.rt.localScale = Vector3.one * s;
+        f.rt.localScale = Vector3.one * (s * f.fit);
         float a = Mathf.Clamp01((1f - k) * 3f);
         f.t.color = Kit.A(f.c, a); f.bg.color = new Color(0.03f, 0.05f, 0.1f, 0.78f * a);
     }
@@ -768,32 +776,67 @@ public partial class UI : MonoBehaviour
     public void PunchQuest() => questPunch = 1f;
     public static string Clock(float secs) { int s = Mathf.Max(0, Mathf.CeilToInt(secs)); return (s / 60) + ":" + (s % 60).ToString("00"); }
 
+    // Screen x for something `half` pixels wide either side of x, moved in from a screen edge it would be cut by.
+    // Anything at least a third on screen is brought fully in; past that the move runs back to nothing by the point
+    // it would be wholly off screen, so what is out of view stays out of view and nothing pops.
+    static float EdgeSlide(float x, float half)
+    {
+        float mid = Screen.width * 0.5f, lim = Mathf.Max(0f, mid - half);
+        float d = Mathf.Abs(x - mid) - lim;
+        if (d <= 0f) return x;
+        float s = Mathf.Min(d, Mathf.Max(0f, (half * 2f - d) * 2f));
+        return x > mid ? x - s : x + s;
+    }
+
+    const float CrewTagRange = 5f;   // crew name tags show within this many units of the player
+    const float TagGap = 6f;         // breathing room between two stacked tags (reference pixels)
+    static readonly Color TagNameCol = Kit.Hex("#ffe066");
+
     void LateUpdate()
     {
         TickFx();
         var cam = Game.I.Cam;
+        var player = Game.I.Player ? Game.I.Player.transform : null;
+        var boss = player ? player.position : Vector3.zero;
+        bool blocked = Blocking;
+        float sf = canvas.scaleFactor, udt = Time.unscaledDeltaTime, settle = Mathf.Exp(-udt * 10f);
         for (int i = tags.Count - 1; i >= 0; i--)
         {
             var t = tags[i];
             if (!t.Alive || !t.Follow) { if (t.Rt) Destroy(t.Rt.gameObject); tags.RemoveAt(i); continue; }
-            var sp = cam.WorldToScreenPoint(t.Follow.position + t.Offset);
-            bool on = t.Visible && sp.z > 0 && !Blocking;
+            var wp = t.Follow.position;
+            bool mine = player && t.Follow == player;   // YOU and the carry chip
+            bool want = t.Visible;
+            if (t.Style == WorldTag.Kind.Name && !mine)
+            {
+                // a crew name is only worth reading when the boss is beside them (a little slack so it doesn't flicker)
+                float dx = wp.x - boss.x, dz = wp.z - boss.z, r = t.Near ? CrewTagRange + 0.6f : CrewTagRange;
+                t.Near = player && dx * dx + dz * dz <= r * r;
+                want &= t.Near;
+            }
+            var sp = cam.WorldToScreenPoint(wp + t.Offset);
+            // pops in and out over a tenth of a second; gone at once behind a menu or the camera
+            if (sp.z <= 0 || blocked) t.Shown = 0f;
+            else t.Shown = Mathf.MoveTowards(t.Shown, want ? 1f : 0f, udt / 0.1f);
+            bool on = t.On = t.Shown > 0f;
             if (t.Rt.gameObject.activeSelf != on) t.Rt.gameObject.SetActive(on);
-            if (!on) continue;
+            if (!on) { t.Lift = 0f; continue; }
             bool hasTitle = t.Title.gameObject.activeSelf;
             bool bar = t.Style == WorldTag.Kind.Pad && t.Progress >= 0;
+            float scale;
             switch (t.Style)
             {
                 case WorldTag.Kind.Name:
-                    t.Rt.localScale = Vector3.one * 0.6f; t.Value.color = Kit.Hex("#ffe066"); t.Rim.color = new Color(1, 1, 1, 0.12f); break;
+                    scale = 0.6f; t.Value.color = TagNameCol; t.Rim.color = new Color(1, 1, 1, 0.12f); break;
                 case WorldTag.Kind.Carry:
-                    t.Rt.localScale = Vector3.one * 0.62f; t.Value.color = t.Value.text == "MAX" ? Color.Lerp(Orange, Color.white, Mathf.PingPong(Time.time * 3f, 1f) * 0.5f) : Color.white;
+                    scale = 0.62f; t.Value.color = t.Value.text == "MAX" ? Color.Lerp(Orange, Color.white, Mathf.PingPong(Time.time * 3f, 1f) * 0.5f) : Color.white;
                     t.Rim.color = t.Value.text == "MAX" ? Kit.A(Orange, 0.9f) : new Color(1, 1, 1, 0.15f); break;
                 case WorldTag.Kind.Pad:
-                    t.Rt.localScale = Vector3.one * 0.82f; t.Value.color = Gold; t.Title.color = Color.white; t.Rim.color = Kit.A(Gold, 0.55f); break;
+                    scale = 0.82f; t.Value.color = Gold; t.Title.color = Color.white; t.Rim.color = Kit.A(Gold, 0.55f); break;
                 default:
-                    t.Rt.localScale = Vector3.one * 0.8f; break;
+                    scale = 0.8f; break;
             }
+            t.Rt.localScale = Vector3.one * (scale * Mathf.Lerp(0.6f, 1f, t.Shown));
             t.FillBg.gameObject.SetActive(bar);
             float wv = Mathf.Max(t.Value.preferredWidth, hasTitle ? t.Title.preferredWidth : 0) + (t.IconImg && t.IconImg.gameObject.activeSelf ? 110 : 54);
             float h = hasTitle ? (bar ? 104 : 92) : 66;
@@ -801,9 +844,48 @@ public partial class UI : MonoBehaviour
             t.Title.rectTransform.anchoredPosition = new Vector2(0, bar ? 28 : 20);
             t.Value.rectTransform.anchoredPosition = new Vector2(0, hasTitle ? (bar ? -6 : -12) : 0);
             if (bar) { t.FillBg.rectTransform.sizeDelta = new Vector2(t.Rt.sizeDelta.x - 40, 8); t.Fill.rectTransform.sizeDelta = new Vector2((t.Rt.sizeDelta.x - 40) * Mathf.Clamp01(t.Progress), 8); }
-            float half = t.Rt.sizeDelta.x * 0.5f * t.Rt.localScale.x * tagScale * canvas.scaleFactor + 8f;
-            sp.x = Mathf.Clamp(sp.x, half, Screen.width - half);
-            t.Rt.position = sp;
+            // this frame's box on screen (at full size, so a tag popping in already has its place)
+            float k = scale * tagScale * sf;
+            t.Hw = t.Rt.sizeDelta.x * 0.5f * k; t.Hh = h * 0.5f * k;
+            t.Sx = Mathf.Clamp(sp.x, t.Hw + 8f, Screen.width - t.Hw - 8f);
+            // start from last frame's lift, easing back down: a raised tag sinks home smoothly once its neighbour has gone
+            t.Ny = sp.y; t.Sy = sp.y + t.Lift * settle;
+            t.Rank = mine ? 2 : t.Style == WorldTag.Kind.Pad ? 1 : 0;
+        }
+
+        // Push-apart: no two visible tags may overlap. Every pair is checked (a dozen tags at most) and the lower-ranked
+        // one is lifted clear above the other; equals lift whichever is already higher. Within a frame tags only ever
+        // move up, so a stack settles in a pass or two and can never see-saw; because each frame starts from the last
+        // one's lift, two tags that cross keep their order instead of swapping with a jump. Nothing is allocated.
+        int n = tags.Count;
+        float gap = TagGap * sf;
+        for (int pass = 0; pass < 6; pass++)
+        {
+            bool moved = false;
+            for (int i = 0; i < n; i++)
+            {
+                var a = tags[i];
+                if (!a.On) continue;
+                for (int j = i + 1; j < n; j++)
+                {
+                    var b = tags[j];
+                    if (!b.On || (a.Rank == 2 && b.Rank == 2)) continue;   // YOU and the carry chip are stacked by their offsets
+                    if (Mathf.Abs(a.Sx - b.Sx) >= a.Hw + b.Hw) continue;
+                    float clear = a.Hh + b.Hh + gap;
+                    if (Mathf.Abs(a.Sy - b.Sy) >= clear) continue;
+                    bool liftA = a.Rank != b.Rank ? a.Rank < b.Rank : a.Sy >= b.Sy;
+                    if (liftA) a.Sy = b.Sy + clear; else b.Sy = a.Sy + clear;
+                    moved = true;
+                }
+            }
+            if (!moved) break;
+        }
+        for (int i = 0; i < n; i++)
+        {
+            var t = tags[i];
+            if (!t.On) continue;
+            t.Lift = t.Sy - t.Ny;
+            t.Rt.position = new Vector3(t.Sx, t.Sy, 0f);
         }
 
         // objective arrow: bob over the target, or ride the screen edge pointing at it with the distance
