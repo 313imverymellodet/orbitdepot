@@ -884,6 +884,7 @@ public partial class UI : MonoBehaviour
         {
             var t = tags[i];
             if (!t.On) continue;
+            if (t.Sy > Screen.height - t.Hh) t.Sy = Mathf.Max(t.Ny, Screen.height - t.Hh);   // a stack of tags never pushes one off the top
             t.Lift = t.Sy - t.Ny;
             t.Rt.position = new Vector3(t.Sx, t.Sy, 0f);
         }

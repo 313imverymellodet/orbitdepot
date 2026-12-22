@@ -297,7 +297,13 @@ public partial class Game : MonoBehaviour
         if (Save.cashPile > 0) Out.Cash.Deposit(Save.cashPile, Out.Cash.transform.position + Vector3.up);
         if (Save.powerCd >= 0) { PowerLeft = Save.powerLeft; PowerCooldown = Save.powerCd; }
         RushLeft = Save.rushLeft;
-        if (Save.hasPos) Player.Teleport(new Vector3(Mathf.Clamp(Save.px, -14f, 14f), 0, Mathf.Clamp(Save.pz, -10f, 10f)));
+        if (Save.hasPos)
+        {
+            // A spot that was open floor when the game was saved can be inside something built since (the break corner in 1.1)
+            var at = new Vector3(Mathf.Clamp(Save.px, -14f, 14f), 0, Mathf.Clamp(Save.pz, -10f, 10f));
+            if (!NavGrid.Walkable(at)) at = NavGrid.Snap(at);
+            Player.Teleport(at);
+        }
     }
 
     static void AddPallets(ItemStack s, List<int> loads)

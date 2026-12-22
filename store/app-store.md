@@ -76,9 +76,18 @@ idle,tycoon,delivery,factory,logistics,simulator,manager,cargo,boxes,arcade,truc
 
 **Copyright:** `2026 Mello Vibes Games`
 
-**What's New in This Version** (first release, Apple shows this from 1.0.1 on):
+**What's New in This Version** (1.1):
 ```
-Welcome to ORBIT DEPOT! Clock in for your first shift and claim a daily reward every day.
+A bigger, friendlier depot:
+• Every depot has its own look and its own music: Luna, a rust-red Mars Hub and an icy Europa Port
+• An orbit window, a break corner and a cargo yard that grow as you build
+• Your crew has colours, personality and things to say
+• A faster start: your first hire comes sooner, and an arrow points to the next job
+• Shipping tickets show what you shipped and where it's going
+• Upgrades show the exact numbers before you buy
+• Station signs stay out of the way until you walk up
+• Your first Power Pack is free
+• New sounds, haptics and lots of polish
 ```
 
 ## Screenshot captions (for the framed store images)
@@ -97,7 +106,11 @@ In-app purchase: "Remove Ads" (orbitdepot.remove_ads, non-consumable) is offered
 
 Ads: optional rewarded videos only (the Power Pack, doubling offline earnings and the daily reward). No ad ever plays without the player tapping a button. Apple's App Tracking Transparency prompt is shown once at first launch, after Google's consent form where it applies.
 
+Daily reward: the daily reward card and the DAILY button first appear after the first quest (ship 16 boxes, a few minutes into the first shift). The first Power Pack is free, with no video.
+
 Notifications: the game asks for notification permission only after the player claims their first daily reward, and only schedules local reminders (no push server).
+
+Analytics: from 1.1 the game sends anonymous gameplay events (training steps, quests, daily rewards, button taps) to Google Analytics for Firebase. It never reads the advertising identifier, and ad personalization from analytics is off. The privacy policy describes it.
 
 Privacy policy: PRIVACY POLICY in Settings on the title screen and in the pause menu.
 ```
@@ -115,7 +128,7 @@ Data collection: **Yes**. These come from the privacy manifests in the build (Go
 | Location → Coarse location | Third-party advertising, Developer's advertising, Analytics, App functionality | Yes | No |
 | Usage data → Advertising data | Third-party advertising, Developer's advertising, Analytics | Yes | No |
 | Usage data → Product interaction | Third-party advertising, Developer's advertising, Analytics, App functionality | Yes | No |
-| Purchases → Purchase history | App functionality (restoring NO ADS) | No | No |
+| Purchases → Purchase history | App functionality (restoring NO ADS), Analytics (Firebase records App Store purchases) | No | No |
 | Diagnostics → Crash data | Analytics | No | No |
 | Diagnostics → Performance data | Third-party advertising, Developer's advertising, Analytics, App functionality | No | No |
 | Diagnostics → Other diagnostic data | Third-party advertising, Developer's advertising, Analytics | No | No |

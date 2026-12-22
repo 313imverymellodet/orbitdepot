@@ -115,7 +115,13 @@ public partial class Game
             if (Player)
             {
                 bool near = false; var pp = Player.transform.position;
-                for (int c = 0; c < gt.childCount && !near; c++) { var d = gt.GetChild(c).position - pp; d.y = 0; near = d.sqrMagnitude < 1.5f; }
+                for (int c = 0; c < gt.childCount && !near; c++)
+                {
+                    var ch = gt.GetChild(c); var d = ch.position - pp; d.y = 0;
+                    // a solid block must not appear around the player: test its whole footprint, not just its middle
+                    if (ch.TryGetComponent<BoxCollider>(out var box)) near = Mathf.Abs(d.x) < box.size.x * 0.5f + 0.6f && Mathf.Abs(d.z) < box.size.z * 0.5f + 0.6f;
+                    else near = d.sqrMagnitude < 1.5f;
+                }
                 if (near) continue;
             }
             go.SetActive(true);

@@ -35,7 +35,7 @@ public class Sfx : MonoBehaviour
             deck[k] = new AudioSource[3];
             for (int s = 0; s < 3; s++) deck[k][s] = Loop(MusicOff);
         }
-        hum = Loop(false);
+        hum = Loop(MusicOff);
         AudioSettings.OnAudioConfigurationChanged += OnAudioReset;
         Build();
     }
@@ -49,11 +49,12 @@ public class Sfx : MonoBehaviour
 
     public void SetMuted(bool m) { Muted = m; AudioListener.volume = m ? 0 : 1; }
     public static bool MusicOff => PlayerPrefs.GetInt("music_off", 0) == 1;
-    // The music toggle mutes the stems and leaves them running, as it did the old loop. The hum is ambience: it follows the sound toggle only.
+    // The music toggle mutes the stems and the hum and leaves them running, as it did the old loop: with music off no loop is heard.
     public void SetMusic(bool on)
     {
         PlayerPrefs.SetInt("music_off", on ? 0 : 1); PlayerPrefs.Save();
         for (int k = 0; k < 2; k++) for (int s = 0; s < 3; s++) deck[k][s].mute = !on;
+        hum.mute = !on;
     }
 
     void Play(AudioClip c, float vol, float pitch = 1f)
@@ -296,6 +297,7 @@ public class Sfx : MonoBehaviour
     readonly float[] deckGain = new float[2], deckQuiet = new float[2];
     int live = -1, pending = -1;            // the deck that should be heard; a deck whose clips are ready but not started
     bool started, genBusy, rush, rushSeen, humOn, relaunch;
+    int deadPolls;
     float musicVol = MusicVol, xfade = 0.6f, xfadeWait, leadGain, driveGain, leadGoal, driveGoal, humGain, pollT, chimeAt;
     AudioClip humClip;
 
@@ -352,6 +354,16 @@ public class Sfx : MonoBehaviour
         }
         leadGoal = crew >= 3 ? 1f : 0f;
         driveGoal = hot ? 1f : 0f;
+        // A call, Siri or an alarm can stop the loops without an audio reset being reported: if the live deck or the hum has been
+        // silent for two polls while it should be playing, start it again (the old loop came back on the next touch).
+        bool can = started && !AudioListener.pause && xfadeWait <= 0f;
+        bool deckDead = can && live >= 0 && deckOn[live] && !deck[live][Bed].isPlaying, humDead = can && humOn && !hum.isPlaying;
+        deadPolls = deckDead || humDead ? deadPolls + 1 : 0;
+        if (deadPolls >= 2)
+        {
+            deadPolls = -6;   // if it does not take (the interruption is still on), try again every two seconds, not every poll
+            if (deckDead) relaunch = true; else hum.Play();
+        }
         if (genBusy || pending >= 0 || (live >= 0 && deckDepot[live] == depot)) return;
         int k = live < 0 ? 0 : 1 - live;
         if (deckDepot[k] < 0) StartCoroutine(Generate(depot, k));   // else the last cross-fade is still clearing that deck: next poll
@@ -384,7 +396,7 @@ public class Sfx : MonoBehaviour
             if (deckOn[1 - live]) Retire(1 - live);
             Launch(live);
         }
-        if (humOn) hum.Play();
+        if (humOn && !hum.isPlaying) hum.Play();
     }
     void OnDestroy() { AudioSettings.OnAudioConfigurationChanged -= OnAudioReset; }
 
