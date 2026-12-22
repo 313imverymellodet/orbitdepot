@@ -279,8 +279,8 @@ public partial class Game : MonoBehaviour
         }
         for (int i = 0; i < Save.loose && i < Dock.LooseCap; i++) Dock.Loose.AddInstant(Item.Carton);
         AddPallets(Dock.Ready, Save.ready);
-        AddPallets(Bulk.Slots, Save.bulk);
-        Rack.Stock = Mathf.Clamp(Save.rackStock, 0, Rack.Cap);
+        AddPallets(Bulk.Slots, Save.bulk, 1);   // storage can hold one over (see BulkStorage)
+        Rack.Stock = Mathf.Clamp(Save.rackStock, 0, Rack.Cap + 40);
         Orders = Mathf.Clamp(Save.orders, 0, 40);
         for (int i = 0; i < Save.chute; i++) Sort.Chute.AddInstant(Item.Parcel);
         for (int i = 0; i < Save.cart && i < Pack.Cart.Capacity; i++) Pack.Cart.AddInstant(Item.Parcel);
@@ -306,11 +306,11 @@ public partial class Game : MonoBehaviour
         }
     }
 
-    static void AddPallets(ItemStack s, List<int> loads)
+    static void AddPallets(ItemStack s, List<int> loads, int over = 0)
     {
         foreach (var n in loads)
         {
-            if (s.Full || n <= 0) continue;
+            if (s.Count >= s.Capacity + over || n <= 0) continue;
             s.AddInstant(Item.Pallet);
             s.Top.GetComponent<Payload>().Set(n);
         }
@@ -1366,9 +1366,7 @@ public partial class Game : MonoBehaviour
     {
         if (!z || z.PlayerIn) return;
         // never send the player to a station that can't take what they hold: point at what unblocks it
-        if (z == Pack.DropZone && Pack.OnInfeed >= Pack.InfeedCap) { if (Pack.PackerBot) return; z = Pack.PackZone; if (z.PlayerIn) return; }
-        else if (z == Sort.DropZone && Sort.Chute.Full) return;   // the arm clears it in a moment
-        else if (z == Rack.Back && Rack.Stock >= Rack.Cap) return;
+        if (z == Pack.DropZone && Pack.OnInfeed >= Pack.InfeedCap && !Pack.Jammed) { if (Pack.PackerBot) return; z = Pack.PackZone; if (z.PlayerIn) return; }
         string h;
         if (z == Out.Zone) { Code("07", cOut); h = hShip; }
         else if (z == Sort.DropZone) { Code("06A", cSort); h = hSort; }
@@ -1393,6 +1391,7 @@ public partial class Game : MonoBehaviour
         if (Mobile.Native && Input.GetKeyDown(KeyCode.Escape)) UI.I.Back();   // Android back button
         if (launching) return;
         UpdateOrders(dt);
+        if (blockedAt && !blockedAt.PlayerIn) blockedAt = null;
         UpdateGuidance();
         UpdateQuest();
         UpdateDaily(dt);
@@ -1551,6 +1550,15 @@ public partial class Game : MonoBehaviour
     {
         if (restoring || !Player) return;
         UI.I.FloatText(Player.transform.position + Vector3.up * 2.8f, msg, Color.white, 40);
+    }
+
+    // Says why a station won't hand anything over, once per visit to its zone.
+    Zone blockedAt;
+    public void Blocked(Zone z, string why)
+    {
+        if (blockedAt == z) return;
+        blockedAt = z;
+        Toast(why);
     }
 
     public void Burst(Vector3 pos, Color c) => StartCoroutine(BurstRing(pos, c));

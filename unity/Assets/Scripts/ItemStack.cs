@@ -32,9 +32,10 @@ public class ItemStack : MonoBehaviour
     public Transform Top => items.Count > 0 ? items[items.Count - 1].t : null;
     public Transform At(int i) => items[i].t;
 
-    public bool CanAccept(Item i)
+    // overfill: take it even when full (the player putting a load down, see BulkStorage.Store)
+    public bool CanAccept(Item i, bool overfill = false)
     {
-        if (Full) return false;
+        if (Full && !overfill) return false;
         if (items.Count == 0) return true;
         // one kind of load at a time; pallets and bins ride alone
         if (!Bulk && (Items.Bulky(i) || Items.Bulky(items[0].type))) return false;
@@ -103,13 +104,13 @@ public class ItemStack : MonoBehaviour
     }
 
     // Move the top item into another stack. Returns true if something moved.
-    public bool TransferTo(ItemStack dst, Item? only = null)
+    public bool TransferTo(ItemStack dst, Item? only = null, bool overfill = false)
     {
         for (int i = items.Count - 1; i >= 0; i--)
         {
             var e = items[i];
             if (only.HasValue && e.type != only.Value) continue;
-            if (!dst.CanAccept(e.type)) return false;
+            if (!dst.CanAccept(e.type, overfill)) return false;
             items.RemoveAt(i);
             Settle(e);
             Feel(false);

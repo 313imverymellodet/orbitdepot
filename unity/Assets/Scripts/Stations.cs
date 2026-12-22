@@ -587,7 +587,11 @@ public class InboundDock : MonoBehaviour
 
         // player picks up a pallet
         var p = Game.I.Player;
-        if (Zone.PlayerIn && TakePallet(p.Stack, p)) Game.I.Tutorial(TutStep.TakePallet);
+        if (Zone.PlayerIn)
+        {
+            if (TakePallet(p.Stack, p)) Game.I.Tutorial(TutStep.TakePallet);
+            else if (p.Stack.Empty && !Ready.Empty && Game.I.Bulk.Slots.Full) Game.I.Blocked(Zone, "Storage is full! Take boxes off a stack first");
+        }
 
         // signs: strings are rebuilt only when their number changes, and kept short enough for a 3.2-unit card
         if (Header.Changed(Loose.Count)) Header.Set(Loose.Count + (Loose.Count == 1 ? " CARTON" : " CARTONS"));
@@ -602,7 +606,8 @@ public class InboundDock : MonoBehaviour
 
     public bool TakePallet(ItemStack into, Player who = null)
     {
-        if (Ready.Empty || !into.CanAccept(Item.Pallet) || (who && !who.Tick())) return false;
+        if (Ready.Empty || !into.CanAccept(Item.Pallet)) return false;
+        if (who && (Game.I.Bulk.Slots.Full || !who.Tick())) return false;   // nowhere to put it: leave the player's hands free
         Ready.TransferTo(into);
         Sfx.I.Pop(who);
         return true;
@@ -654,6 +659,9 @@ public class InboundDock : MonoBehaviour
 
 // ======================================================================
 // 02 Bulk storage: pallets wait here; break them down into cartons for the rack.
+// A rule for every station from here on: the player can always put down what they are holding, even on a full station, and
+// can't pick up more for a station that is full. Hands stuck with a load nothing accepts would end the game: emptying the
+// full station takes free hands. Crew wait for room as before (they never block the player).
 // ======================================================================
 public class BulkStorage : MonoBehaviour
 {
@@ -676,7 +684,9 @@ public class BulkStorage : MonoBehaviour
             {
                 TakeCarton(p.Stack, p);
                 // training: this step is done on a full load (or when storage has no more to give), not at the first carton
-                if (p.Stack.Has(Item.Carton) && (p.Stack.Full || Slots.Empty)) Game.I.Tutorial(TutStep.GrabCartons);
+                bool shelfFull = Game.I.Rack.Stock + p.Stack.CountOf(Item.Carton) >= Game.I.Rack.Cap;
+                if (shelfFull || (p.Stack.Has(Item.Carton) && (p.Stack.Full || Slots.Empty))) Game.I.Tutorial(TutStep.GrabCartons);
+                if (shelfFull && p.Stack.Empty && !Slots.Empty) Game.I.Blocked(Zone, "The shelf is full! Pick some orders first");
             }
         }
         if (landing && (landT -= Time.deltaTime) <= 0) { Fx.Puff(landing.position); landing = null; }
@@ -688,16 +698,17 @@ public class BulkStorage : MonoBehaviour
 
     public bool Store(ItemStack from, Player who = null)
     {
-        if (from.Empty || from.TopType != Item.Pallet || Slots.Full || (who && !who.Tick())) return false;
+        if (from.Empty || from.TopType != Item.Pallet || (Slots.Full && !who) || (who && !who.Tick())) return false;
         landing = from.Top; landT = Slots.FlyTime;
-        from.TransferTo(Slots);
+        from.TransferTo(Slots, null, who);   // a seventh pallet sits on top of the first bay
         Sfx.I.Drop(who);
         return true;
     }
 
     public bool TakeCarton(ItemStack into, Player who = null)
     {
-        if (Slots.Empty || !into.CanAccept(Item.Carton) || (who && !who.Tick())) return false;
+        if (Slots.Empty || !into.CanAccept(Item.Carton)) return false;
+        if (who && (Game.I.Rack.Stock + into.CountOf(Item.Carton) >= Game.I.Rack.Cap || !who.Tick())) return false;
         var top = Slots.Top; var load = top.GetComponent<Payload>();
         into.Add(Item.Carton, top.position + Vector3.up * (0.2f + load.Count * 0.08f));
         load.Set(load.Count - 1);
@@ -741,6 +752,7 @@ public class PickRack : MonoBehaviour
         if (Front.PlayerIn)
         {
             Pick(p.Stack, p, Time.deltaTime);
+            if (p.Stack.Empty && Game.I.Pack.Overfilled) Game.I.Blocked(Front, "The belt is full! Clear the cart first");
             // hands full (or nothing left to pick)
             if (p.Stack.Has(Item.Tote) && (p.Stack.Full || Stock <= 0 || Game.I.Orders <= 0)) Game.I.Tutorial(TutStep.Pick);
         }
@@ -759,7 +771,7 @@ public class PickRack : MonoBehaviour
 
     public bool Restock(ItemStack from, Player who = null)
     {
-        if (from.Empty || from.TopType != Item.Carton || Stock >= Cap || (who && !who.Tick())) return false;
+        if (from.Empty || from.TopType != Item.Carton || (Stock >= Cap && !who) || (who && !who.Tick())) return false;
         var t = from.Pop(out _);
         int slot = Stock;
         Stock++;
@@ -776,7 +788,7 @@ public class PickRack : MonoBehaviour
     public bool Pick(ItemStack into, Player who, float dt, float rate = 1f)
     {
         float t = who ? pickT : crewT;
-        if (Stock <= 0 || Game.I.Orders <= 0 || !into.CanAccept(Item.Tote)) t = 0;
+        if (Stock <= 0 || Game.I.Orders <= 0 || !into.CanAccept(Item.Tote) || (who && Game.I.Pack.Overfilled)) t = 0;
         else t += dt * rate;
         bool done = t >= Game.I.PickTime;
         if (done) t = 0;
@@ -820,6 +832,10 @@ public class PackLine : MonoBehaviour
 
     public int OnInfeed => infeed.Count;
     public int OnOutfeed => outfeed.Count;
+    // The belt is full and packing can't clear it, because the cart is full too. Only then may the player drop totes past the
+    // belt's limit: with room in the cart, standing at the table empties the belt, hands full or not.
+    public bool Jammed => infeed.Count >= InfeedCap && Cart.Count + outfeed.Count >= Cart.Capacity;
+    public bool Overfilled => infeed.Count > InfeedCap;
     public bool Packing { get; private set; }
 
     void Update()
@@ -835,6 +851,7 @@ public class PackLine : MonoBehaviour
         if (CartZone.PlayerIn)
         {
             TakeParcels(p.Stack, p);
+            if (p.Stack.Empty && Cart.Count > 0 && Game.I.Sort.Chute.Full) Game.I.Blocked(CartZone, "The sorter is full! Ship a bin first");
             // hands full, or the cart is empty with nothing more on its way
             if (p.Stack.Has(Item.Parcel) && (p.Stack.Full || (Cart.Empty && outfeed.Count == 0 && infeed.Count == 0))) Game.I.Tutorial(TutStep.TakeParcels);
         }
@@ -895,6 +912,7 @@ public class PackLine : MonoBehaviour
             float max = 1f - i * Spacing / len;
             e.u = Mathf.Min(max, e.u + dt * 1.3f / len);
             var pos = Vector3.Lerp(a, b, Mathf.Max(0, e.u));
+            if (max < 0f) pos.y -= max * len / Spacing * Items.Height(e.type);   // past the end of the belt (Jammed): pile up there
             e.t.position = Vector3.Lerp(e.t.position, pos, 1f - Mathf.Exp(-dt * 18f));
             e.t.rotation = Quaternion.identity;
         }
@@ -902,7 +920,7 @@ public class PackLine : MonoBehaviour
 
     public bool Drop(ItemStack from, Player who = null)
     {
-        if (from.Empty || from.TopType != Item.Tote || infeed.Count >= InfeedCap || (who && !who.Tick())) return false;
+        if (from.Empty || from.TopType != Item.Tote || (infeed.Count >= InfeedCap && !(who && Jammed)) || (who && !who.Tick())) return false;
         var t = from.Pop(out _);
         t.position = Vector3.Lerp(t.position, InA, 0.5f) + Vector3.up * 0.4f;
         infeed.Add(new OnBelt { t = t, type = Item.Tote, u = -0.15f });
@@ -912,7 +930,9 @@ public class PackLine : MonoBehaviour
 
     public bool TakeParcels(ItemStack into, Player who = null)
     {
-        if (Cart.Empty || !into.CanAccept(Item.Parcel) || (who && !who.Tick())) return false;
+        if (Cart.Empty || !into.CanAccept(Item.Parcel)) return false;
+        var chute = Game.I.Sort.Chute;
+        if (who && (chute.Count + into.CountOf(Item.Parcel) >= chute.Capacity || !who.Tick())) return false;
         Cart.TransferTo(into);
         Sfx.I.Pop(who);
         return true;
@@ -932,7 +952,7 @@ public class PackLine : MonoBehaviour
     }
     public void Restore(int totes, int parcels)
     {
-        for (int i = 0; i < totes && infeed.Count < InfeedCap; i++) { var t = ItemPool.Get(Item.Tote); t.position = InB; infeed.Add(new OnBelt { t = t, type = Item.Tote, u = 1 }); }
+        for (int i = 0; i < totes && i < InfeedCap + 40; i++) { var t = ItemPool.Get(Item.Tote); t.position = InB; infeed.Add(new OnBelt { t = t, type = Item.Tote, u = 1 }); }
         for (int i = 0; i < parcels; i++) { var t = ItemPool.Get(Item.Parcel); t.position = OutB; outfeed.Add(new OnBelt { t = t, type = Item.Parcel, u = 1 }); }
     }
 }
@@ -1042,8 +1062,8 @@ public class Sorter : MonoBehaviour
 
     public bool Drop(ItemStack from, Player who = null)
     {
-        if (from.Empty || from.TopType != Item.Parcel || Chute.Full || (who && !who.Tick())) return false;
-        from.TransferTo(Chute);
+        if (from.Empty || from.TopType != Item.Parcel || (Chute.Full && !who) || (who && !who.Tick())) return false;
+        from.TransferTo(Chute, null, who);
         Sfx.I.Drop(who);
         return true;
     }
