@@ -76,7 +76,13 @@ idle,tycoon,delivery,factory,logistics,simulator,manager,cargo,boxes,arcade,truc
 
 **Copyright:** `2026 Mello Vibes Games`
 
-**What's New in This Version** (1.1):
+**What's New in This Version** (1.1.1):
+```
+• Fixed: you could get stuck holding a pallet when storage was full. Now you can always put down what you're carrying
+• If a station is full, a message tells you what to do first
+```
+
+**What's New in This Version** (1.1, live since 2026-12-22):
 ```
 A bigger, friendlier depot:
 • Every depot has its own look and its own music: Luna, a rust-red Mars Hub and an icy Europa Port

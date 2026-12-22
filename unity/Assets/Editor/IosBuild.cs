@@ -19,7 +19,7 @@ public static class IosBuild
     const string BundleId = "com.mellovibes.orbitdepot";
     const string Product = "ORBIT DEPOT";
     const string FileName = "orbitdepot";
-    const string Version = "1.1.0";
+    const string Version = "1.1.1";
     static void PrepareScene() => DepotBuild.Setup();
 
     [MenuItem("iOS/Export Xcode project")]
