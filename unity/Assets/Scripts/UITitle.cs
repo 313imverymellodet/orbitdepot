@@ -40,10 +40,10 @@ public partial class UI
         // buttons
         titlePlay = (RectTransform)Button(ts, "PLAY", new Vector2(.5f, .5f), new Vector2(0, -420), new Vector2(620, 190), Kit.Hex("#35C46A"), Color.white, StartGame, out var playText).transform;
         playText.fontSize = 96; Shadow(playText, 4);
-        titleSet = Button(ts, "SETTINGS", new Vector2(.5f, .5f), new Vector2(-165, -620), new Vector2(310, 120), new Color(1, 1, 1, 0.14f), Color.white, OpenSettings, out var setText);
+        titleSet = Button(ts, "SETTINGS", new Vector2(.5f, .5f), new Vector2(-165, -620), new Vector2(310, 124), new Color(1, 1, 1, 0.14f), Color.white, OpenSettings, out var setText);
         setText.fontSize = 34; setText.rectTransform.anchoredPosition = new Vector2(26, 0);
         Img(titleSet.transform, HudArt.Gear, new Vector2(0, .5f), new Vector2(46, 2), new Vector2(44, 44));
-        titleNoAds = Button(ts, "", new Vector2(.5f, .5f), new Vector2(165, -620), new Vector2(310, 120), Gold, Ink, Ads.BuyRemoveAds, out var noAdsText);
+        titleNoAds = Button(ts, "", new Vector2(.5f, .5f), new Vector2(165, -620), new Vector2(310, 124), Gold, Ink, Ads.BuyRemoveAds, out var noAdsText);
         noAdsText.fontSize = 34;
         Txt(ts, "v" + Application.version, 24, new Vector2(.5f, 0), new Vector2(0, 40), Kit.A(Color.white, 0.35f));
 

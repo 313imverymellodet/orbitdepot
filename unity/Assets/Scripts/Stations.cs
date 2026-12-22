@@ -262,7 +262,7 @@ public class InboundDock : MonoBehaviour
             buildLoad.Set(8);
             Ready.Push(Item.Pallet, building);
             building = null; buildLoad = null;
-            Sfx.I.Drop();
+            Sfx.I.Drop(false);
         }
 
         // player picks up a pallet
@@ -273,7 +273,7 @@ public class InboundDock : MonoBehaviour
         Header.Set(Loose.Count + " LOOSE CARTON" + (Loose.Count == 1 ? "" : "S"));
         BuildSign.Set(building ? "BUILDING " + buildLanded + " / 8" : Ready.Count >= Ready.Capacity ? "PALLETS FULL" : "WAITING FOR TRUCK");
         BuildSign.Bar(building ? buildLanded / 8f : 0f);
-        ReadySign.Set(Ready.Count + " PALLET" + (Ready.Count == 1 ? "" : "S") + " · " + boxes + " BOXES", Ready.Count > 0);
+        ReadySign.Set(Ready.Count + " PALLET" + (Ready.Count == 1 ? "" : "S") + " · " + boxes + (boxes == 1 ? " BOX" : " BOXES"), Ready.Count > 0);
         ReadySign.Bar(Ready.Count / (float)Ready.Capacity);
     }
 
@@ -281,7 +281,7 @@ public class InboundDock : MonoBehaviour
     {
         if (Ready.Empty || !into.CanAccept(Item.Pallet) || (who && !who.Tick())) return false;
         Ready.TransferTo(into);
-        Sfx.I.Pop();
+        Sfx.I.Pop(who);
         return true;
     }
 
@@ -303,7 +303,7 @@ public class InboundDock : MonoBehaviour
                 if ((unloadT -= dt) <= 0)
                 {
                     unloadT = 0.16f;
-                    if (toUnload > 0 && Loose.Count < LooseCap) { Loose.Add(Item.Carton, Truck.position + Vector3.up * 1.4f); toUnload--; Sfx.I.Pop(); }
+                    if (toUnload > 0 && Loose.Count < LooseCap) { Loose.Add(Item.Carton, Truck.position + Vector3.up * 1.4f); toUnload--; Sfx.I.Pop(false); }
                     else { truckState = 3; truckK = 0; Sfx.I.Whoosh(); }
                 }
                 break;
@@ -324,6 +324,7 @@ public class BulkStorage : MonoBehaviour
     public ItemStack Slots;
     public Zone Zone;
     public Sign Card;
+    Transform landing; float landT;   // the pallet in the air and how long until it touches down (dust puff)
 
     public int Boxes { get { int n = 0; for (int i = 0; i < Slots.Count; i++) n += Slots.At(i).GetComponent<Payload>().Count; return n; } }
 
@@ -333,17 +334,25 @@ public class BulkStorage : MonoBehaviour
         if (Zone.PlayerIn)
         {
             if (!p.Stack.Empty && p.Stack.TopType == Item.Pallet) { if (Store(p.Stack, p)) Game.I.Tutorial(TutStep.StorePallet); }
-            else if (TakeCarton(p.Stack, p)) Game.I.Tutorial(TutStep.GrabCartons);
+            else
+            {
+                TakeCarton(p.Stack, p);
+                // training: this step is done on a full load (or when storage has no more to give), not at the first carton
+                if (p.Stack.Has(Item.Carton) && (p.Stack.Full || Slots.Empty)) Game.I.Tutorial(TutStep.GrabCartons);
+            }
         }
-        Card.Set(Slots.Count + " PALLET" + (Slots.Count == 1 ? "" : "S") + " · " + Boxes + " BOXES", Slots.Count > 0);
-        Card.Bar(Boxes / (float)(Slots.Capacity * 8));
+        if (landing && (landT -= Time.deltaTime) <= 0) { Fx.Puff(landing.position); landing = null; }
+        int boxes = Boxes;
+        Card.Set(Slots.Count + " PALLET" + (Slots.Count == 1 ? "" : "S") + " · " + boxes + (boxes == 1 ? " BOX" : " BOXES"), Slots.Count > 0);
+        Card.Bar(boxes / (float)(Slots.Capacity * 8));
     }
 
     public bool Store(ItemStack from, Player who = null)
     {
         if (from.Empty || from.TopType != Item.Pallet || Slots.Full || (who && !who.Tick())) return false;
+        landing = from.Top; landT = Slots.FlyTime;
         from.TransferTo(Slots);
-        Sfx.I.Drop();
+        Sfx.I.Drop(who);
         return true;
     }
 
@@ -359,7 +368,7 @@ public class BulkStorage : MonoBehaviour
             load.Set(8);
             ItemPool.Release(Item.Pallet, t);
         }
-        Sfx.I.Pop();
+        Sfx.I.Pop(who);
         return true;
     }
 }
@@ -373,13 +382,23 @@ public class PickRack : MonoBehaviour
     public Sign BackCard, FrontCard;
     public readonly List<GameObject> SlotBoxes = new List<GameObject>();
     public int Stock, Cap = 32;
-    float pickT;
+    float pickT, crewT;   // the player's pick beat and the hired picker's
 
     void Update()
     {
         var p = Game.I.Player;
-        if (Back.PlayerIn && Restock(p.Stack, p)) Game.I.Tutorial(TutStep.Restock);
-        if (Front.PlayerIn && Pick(p.Stack, p, Time.deltaTime)) Game.I.Tutorial(TutStep.Pick);
+        // training: these steps are done on a whole load, not at the first item, so the arrow doesn't move on while hands are half full
+        if (Back.PlayerIn)
+        {
+            // every carton shelved (or the rack can't take more)
+            if ((Restock(p.Stack, p) && !p.Stack.Has(Item.Carton)) || Stock >= Cap) Game.I.Tutorial(TutStep.Restock);
+        }
+        if (Front.PlayerIn)
+        {
+            Pick(p.Stack, p, Time.deltaTime);
+            // hands full (or nothing left to pick)
+            if (p.Stack.Has(Item.Tote) && (p.Stack.Full || Stock <= 0 || Game.I.Orders <= 0)) Game.I.Tutorial(TutStep.Pick);
+        }
         for (int i = 0; i < SlotBoxes.Count; i++) { bool on = i < Stock; if (SlotBoxes[i].activeSelf != on) SlotBoxes[i].SetActive(on); }
         BackCard.Set(Stock + " / " + Cap + " IN THIS RACK", Stock < Cap / 3);
         BackCard.Bar(Stock / (float)Cap);
@@ -397,21 +416,26 @@ public class PickRack : MonoBehaviour
         var target = SlotBoxes[Mathf.Min(slot, SlotBoxes.Count - 1)].transform;
         SlotBoxes[Mathf.Min(slot, SlotBoxes.Count - 1)].SetActive(false);
         Fly.To(t, target, Vector3.zero, 0.22f, () => ItemPool.Release(Item.Carton, t));
-        Sfx.I.Drop();
+        Sfx.I.Drop(who);
         return true;
     }
 
     // Picking takes a beat per order: scan the slot, drop the unit in a tote.
+    // The player (who set) and the hired picker each keep their own beat: on one shared timer, a player
+    // standing here with full hands zeroed it every frame and the picker never finished a pick.
     public bool Pick(ItemStack into, Player who, float dt, float rate = 1f)
     {
-        if (Stock <= 0 || Game.I.Orders <= 0 || !into.CanAccept(Item.Tote)) { pickT = 0; return false; }
-        pickT += dt * rate;
-        if (pickT < Game.I.PickTime) return false;
-        pickT = 0;
+        float t = who ? pickT : crewT;
+        if (Stock <= 0 || Game.I.Orders <= 0 || !into.CanAccept(Item.Tote)) t = 0;
+        else t += dt * rate;
+        bool done = t >= Game.I.PickTime;
+        if (done) t = 0;
+        if (who) pickT = t; else crewT = t;
+        if (!done) return false;
         Stock--; Game.I.Orders--;
         var from = SlotBoxes[Mathf.Clamp(Stock, 0, SlotBoxes.Count - 1)].transform.position;
         into.Add(Item.Tote, from);
-        Sfx.I.Scan();
+        Sfx.I.Scan(who);   // only the player's own picking climbs in pitch
         return true;
     }
 }
@@ -431,30 +455,47 @@ public class PackLine : MonoBehaviour
     public bool PackerBot;
     public int InfeedCap = 8;
     float packT;
+    bool teamFelt;   // the team-up bump has played for this visit to the table
     const float Spacing = 0.62f;
+    const float TeamBoost = 1.6f;   // the boss packing beside the hired packer
+    const string TeamLabel = "TEAM PACK ×1.6";
 
     public int OnInfeed => infeed.Count;
+    public int OnOutfeed => outfeed.Count;
     public bool Packing { get; private set; }
 
     void Update()
     {
         float dt = Time.deltaTime;
         var p = Game.I.Player;
-        if (DropZone.PlayerIn && Drop(p.Stack, p)) Game.I.Tutorial(TutStep.DropTotes);
-        if (CartZone.PlayerIn && TakeParcels(p.Stack, p)) Game.I.Tutorial(TutStep.TakeParcels);
+        // training: these steps are done on a whole load, not at the first item
+        if (DropZone.PlayerIn)
+        {
+            // every tote on the belt (or the belt is full)
+            if ((Drop(p.Stack, p) && !p.Stack.Has(Item.Tote)) || infeed.Count >= InfeedCap) Game.I.Tutorial(TutStep.DropTotes);
+        }
+        if (CartZone.PlayerIn)
+        {
+            TakeParcels(p.Stack, p);
+            // hands full, or the cart is empty with nothing more on its way
+            if (p.Stack.Has(Item.Parcel) && (p.Stack.Full || (Cart.Empty && outfeed.Count == 0 && infeed.Count == 0))) Game.I.Tutorial(TutStep.TakeParcels);
+        }
 
         MoveBelt(infeed, InA, InB, dt);
         MoveBelt(outfeed, OutA, OutB, dt);
         // parcels reaching the end of the outfeed drop into the cart
-        if (outfeed.Count > 0 && outfeed[0].u >= 0.999f && !Cart.Full) { var b = outfeed[0]; outfeed.RemoveAt(0); Cart.Push(Item.Parcel, b.t); Sfx.I.Drop(); }
+        if (outfeed.Count > 0 && outfeed[0].u >= 0.999f && !Cart.Full) { var b = outfeed[0]; outfeed.RemoveAt(0); Cart.Push(Item.Parcel, b.t); Sfx.I.Drop(false); }
 
-        // packing needs someone at the table
-        bool packer = PackZone.PlayerIn || PackerBot;
-        bool ready = infeed.Count > 0 && infeed[0].u >= 0.999f && Cart.Count + outfeed.Count < Cart.Capacity;
+        // packing needs someone at the table; the boss pitching in beside the hired packer makes it a team job
+        bool boss = PackZone.PlayerIn, packer = boss || PackerBot, team = boss && PackerBot;
+        bool room = Cart.Count + outfeed.Count < Cart.Capacity;
+        bool ready = infeed.Count > 0 && infeed[0].u >= 0.999f && room;
         Packing = packer && ready;
+        if (!boss) teamFelt = false;
+        else if (team && Packing && !teamFelt) { teamFelt = true; Haptic.Medium(); }   // one bump per visit, as the boost kicks in
         if (Packing)
         {
-            packT += dt * Game.I.PackSpeed;
+            packT += dt * Game.I.PackSpeed * (team ? TeamBoost : 1f);
             if (Screen) Screen.localScale = Vector3.one * (1f + Mathf.Sin(Time.time * 20f) * 0.02f);
             if (packT >= 1f)
             {
@@ -465,18 +506,22 @@ public class PackLine : MonoBehaviour
                 parcel.position = OutA;
                 outfeed.Add(new OnBelt { t = parcel, type = Item.Parcel, u = 0 });
                 Sfx.I.Tape();
-                if (PackZone.PlayerIn) Game.I.Tutorial(TutStep.Pack);
+                Fx.Puff(OutA);
+                if (boss) Haptic.Medium();
                 Game.I.Save.packed++; Game.I.Progress(MissionType.Pack);
             }
         }
         else packT = Mathf.Max(0, packT - dt * 0.5f);
+        // training: this step is done when the belt is clear (or the cart can take no more), not at the first parcel
+        if (boss && (infeed.Count == 0 || !room)) Game.I.Tutorial(TutStep.Pack);
 
         DropCard.Set(infeed.Count + " ON INFEED");
         DropCard.Bar(infeed.Count / (float)InfeedCap);
         PackCard.Bar(Packing ? packT : 0f);
         CartCard.Bar(Cart.Count / (float)Cart.Capacity);
         CartLabel.Bar(Cart.Count / (float)Cart.Capacity);
-        PackCard.Set(Packing ? "PACKING..." : PackerBot ? "PACKER ON DUTY" : "STAND TO PACK", Packing);
+        // the team-up shows for the whole run of totes, not only while one is on the table (that would flicker between totes)
+        PackCard.Set(team && room && infeed.Count > 0 ? TeamLabel : Packing ? "PACKING..." : PackerBot ? "PACKER ON DUTY" : "STAND TO PACK", Packing);
         CartCard.Set(Cart.Count + " / " + Cart.Capacity + " BOXES", Cart.Full);
         CartLabel.Set("CART " + Cart.Count + "/" + Cart.Capacity);
         NeedsPacker.Visible = infeed.Count > 0 && !packer;
@@ -503,7 +548,7 @@ public class PackLine : MonoBehaviour
         var t = from.Pop(out _);
         t.position = Vector3.Lerp(t.position, InA, 0.5f) + Vector3.up * 0.4f;
         infeed.Add(new OnBelt { t = t, type = Item.Tote, u = -0.15f });
-        Sfx.I.Drop();
+        Sfx.I.Drop(who);
         return true;
     }
 
@@ -511,7 +556,7 @@ public class PackLine : MonoBehaviour
     {
         if (Cart.Empty || !into.CanAccept(Item.Parcel) || (who && !who.Tick())) return false;
         Cart.TransferTo(into);
-        Sfx.I.Pop();
+        Sfx.I.Pop(who);
         return true;
     }
 
@@ -546,7 +591,7 @@ public class Sorter : MonoBehaviour
     public Zone DropZone, LiftZone;
     public Sign DropCard, LiftCard, BringCart;
     public Transform Arm;
-    float sortT; int nextBin; float armSwing;
+    float sortT, armSwing, liftHold; int armBin;   // liftHold: the arm pauses while a carrier waits to lift a bin
     readonly int[] inFlight = new int[4];
     static readonly string[] Names = { "A", "B", "C", "D" };
 
@@ -570,18 +615,30 @@ public class Sorter : MonoBehaviour
     {
         float dt = Time.deltaTime;
         var p = Game.I.Player;
-        if (DropZone.PlayerIn && Drop(p.Stack, p)) Game.I.Tutorial(TutStep.Sort);
+        if (DropZone.PlayerIn)
+        {
+            // training: this step is done when every parcel is in the chute (or the chute is full), not at the first one
+            if ((Drop(p.Stack, p) && !p.Stack.Has(Item.Parcel)) || Chute.Full) Game.I.Tutorial(TutStep.Sort);
+        }
         if (LiftZone.PlayerIn && TakeBin(p.Stack, p)) Game.I.Tutorial(TutStep.TakeBin);
 
-        // robot arm sorts the chute into the bin with room (round robin = different planets)
-        if (!Chute.Empty && (sortT += dt) >= Game.I.SortTime)
+        // the robot arm tops up the fullest bin that still has room (ties go to the lowest letter), so one bin is worth
+        // shipping before the next is started. Dealt round robin, a first load of 4 landed one per bin and shipped as 1 box.
+        if (liftHold > 0) liftHold -= dt;
+        else if (!Chute.Empty && (sortT += dt) >= Game.I.SortTime)
         {
+            int i = -1, most = -1;
             for (int k = 0; k < 4; k++)
             {
-                int i = (nextBin + k) % 4;
-                var load = Bins[i] ? Bins[i].GetComponent<Payload>() : null;
-                if (load == null || load.Count + inFlight[i] >= load.Max) continue;
-                sortT = 0; nextBin = (i + 1) % 4;
+                if (!Bins[k]) continue;
+                var pl = Bins[k].GetComponent<Payload>();
+                int n = pl.Count + inFlight[k];
+                if (n < pl.Max && n > most) { most = n; i = k; }
+            }
+            if (i >= 0)
+            {
+                sortT = 0; armBin = i;
+                var load = Bins[i].GetComponent<Payload>();
                 var t = Chute.Pop(out _);
                 inFlight[i]++;
                 int bin = i;
@@ -589,17 +646,16 @@ public class Sorter : MonoBehaviour
                 {
                     ItemPool.Release(Item.Parcel, t);
                     inFlight[bin] = Mathf.Max(0, inFlight[bin] - 1);
-                    load.Set(load.Count + 1);   // lands in whichever bin it was aimed at, even if that bin just left on a forklift
+                    load.Set(load.Count + 1);
                 });
                 armSwing = 1f;
-                Sfx.I.Scan();
-                break;
+                Sfx.I.Scan(false);   // the arm beeps all day: a climbing run would sit at the top note
             }
         }
         if (Arm)
         {
             armSwing = Mathf.MoveTowards(armSwing, 0, dt * 3f);
-            Arm.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 6f) * 40f * armSwing + nextBin * 30f - 45f, 0);
+            Arm.localRotation = Quaternion.Euler(0, Mathf.Sin(Time.time * 6f) * 40f * armSwing + armBin * 30f - 45f, 0);
         }
 
         int total = InBins;
@@ -623,7 +679,7 @@ public class Sorter : MonoBehaviour
     {
         if (from.Empty || from.TopType != Item.Parcel || Chute.Full || (who && !who.Tick())) return false;
         from.TransferTo(Chute);
-        Sfx.I.Drop();
+        Sfx.I.Drop(who);
         return true;
     }
 
@@ -631,12 +687,18 @@ public class Sorter : MonoBehaviour
     {
         if (!into.CanAccept(Item.Gaylord)) return false;
         int best = -1, bc = 0;
-        for (int i = 0; i < 4; i++) { int c = Bins[i] && inFlight[i] == 0 ? Bins[i].GetComponent<Payload>().Count : 0; if (c > bc) { bc = c; best = i; } }
-        if (best < 0 || (who && !who.Tick())) return false;
+        for (int i = 0; i < 4; i++) { int c = Bins[i] ? Bins[i].GetComponent<Payload>().Count : 0; if (c > bc) { bc = c; best = i; } }
+        if (best < 0) return false;
+        // a bin never leaves with a parcel still in the air. The arm now keeps feeding the fullest bin, the one we want,
+        // so it would nearly always have one: pause the arm (longer than the forklift's retry beat) and lift once it lands
+        if (inFlight[best] > 0) { liftHold = 0.5f; return false; }
+        if (who && !who.Tick()) return false;
         var g = Bins[best];
         g.SetParent(null, true);
         into.Push(Item.Gaylord, g);
         NewBin(best, 0);
+        liftHold = 0;
+        Fx.Puff(BinSlots[best].position);   // the fresh bin drops into the slot
         Sfx.I.Lift();
         return true;
     }
@@ -665,7 +727,7 @@ public class OutboundDock : MonoBehaviour
         {
             switch (state)
             {
-                case 0: Truck.position = Vector3.Lerp(Truck.position, TruckDock, 1f - Mathf.Exp(-dt * 6f)); if (loaded >= 4) { state = 1; leaveT = 0; Sfx.I.Whoosh(); } break;
+                case 0: Truck.position = Vector3.Lerp(Truck.position, TruckDock, 1f - Mathf.Exp(-dt * 6f)); if (loaded >= 4) { state = 1; leaveT = 0; Sfx.I.Horn(); Sfx.I.Whoosh(); } break;
                 case 1: leaveT += dt / 1.3f; Truck.position = Vector3.Lerp(TruckDock, TruckAway, leaveT * leaveT); if (leaveT >= 1f) { state = 2; leaveT = 0; loaded = 0; } break;
                 case 2: leaveT += dt / 1.5f; Truck.position = Vector3.Lerp(TruckAway, TruckDock, 1f - Mathf.Pow(1f - Mathf.Clamp01(leaveT), 3)); if (leaveT >= 1f) state = 0; break;
             }
@@ -679,13 +741,16 @@ public class OutboundDock : MonoBehaviour
         var load = t.GetComponent<Payload>();
         int boxes = load.Count;
         double pay = boxes * Game.I.BoxPrice;
-        Fly.To(t, Bay, Vector3.up * 0.5f, 0.35f, () => { load.Set(0); ItemPool.Release(Item.Gaylord, t); });
-        Cash.Deposit(pay, Bay.position + Vector3.up);
+        var bay = Bay.position;
+        Fly.To(t, Bay, Vector3.up * 0.5f, 0.35f, () => { load.Set(0); ItemPool.Release(Item.Gaylord, t); Fx.Puff(bay); });
+        Cash.Deposit(pay, bay + Vector3.up);
         Game.I.Save.shipped += boxes;
         Game.I.Shipped(boxes, pay);
         loaded++;
         Sfx.I.Register();
-        UI.I.FloatText(Bay.position + Vector3.up * 2f, "+" + Kit.Money(pay) + "  (" + boxes + " BOXES)", Kit.Hex("#8cff9e"), 50);
+        Fx.Coins(bay + Vector3.up, 4 + boxes);
+        if (who) Haptic.Medium();   // the boss feels the payday; the forklift's runs stay quiet
+        UI.I.FloatText(bay + Vector3.up * 2f, "+" + Kit.Money(pay) + "  (" + boxes + (boxes == 1 ? " BOX)" : " BOXES)"), Kit.Hex("#8cff9e"), 50);
         return true;
     }
 }
@@ -710,7 +775,7 @@ public class PowerPack : MonoBehaviour
             stay += Time.deltaTime;
             if (stay > 0.5f) { armed = false; g.RequestPower(); }
         }
-        Card.Set(g.PowerLeft > 0 ? "ACTIVE  " + Mathf.CeilToInt(g.PowerLeft) + "s" : g.PowerReady ? (WebBridge.AdsAvailable ? (WebBridge.AdFree ? "BONUS READY · FREE" : "BONUS READY · AD") : "BONUS READY") : "RECHARGING " + UI.Clock(g.PowerCooldown), g.PowerReady);
+        Card.Set(g.PowerLeft > 0 ? "ACTIVE  " + Mathf.CeilToInt(g.PowerLeft) + "s" : g.PowerReady ? (WebBridge.AdsAvailable ? (WebBridge.AdFree || g.PowerFree ? "BONUS READY · FREE" : "BONUS READY · AD") : "BONUS READY") : "RECHARGING " + UI.Clock(g.PowerCooldown), g.PowerReady);
         Zone.Color = g.PowerLeft > 0 ? Kit.Hex("#8cff9e") : Kit.Hex("#ff5c9a");
     }
 }
@@ -748,8 +813,8 @@ public class CashPile : MonoBehaviour
             Sfx.I.Coin();
             UI.I.CashFly(p.transform.position);
             WebBridge.Vibrate(8);
-            Game.I.Tutorial(TutStep.Collect);
-            if (Pile.Empty) value = 0;
+            // training: this step is done when the whole payday is in the wallet, so the first build is affordable when the arrow moves on
+            if (Pile.Empty) { value = 0; Game.I.Tutorial(TutStep.Collect); }
         }
     }
 

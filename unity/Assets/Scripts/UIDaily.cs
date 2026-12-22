@@ -24,16 +24,28 @@ public partial class UI
             if (i == day) Sliced(tile, HudArt.Rim, Color.white);
             Txt(tile, "DAY " + (i + 1), 28, new Vector2(.5f, .5f), new Vector2(0, big ? 44 : 52), Kit.A(ink, 0.8f));
             Txt(tile, Kit.Money(amounts[i]), big ? 52 : 44, new Vector2(.5f, .5f), Vector2.zero, ink, TextAnchor.MiddleCenter, size.x);
-            if (big) Txt(tile, bonus, 26, new Vector2(.5f, .5f), new Vector2(0, -46), Kit.A(ink, 0.85f), TextAnchor.MiddleCenter, 760);
-            else if (i < day) Txt(tile, "CLAIMED", 24, new Vector2(.5f, .5f), new Vector2(0, -54), Green);
+            if (big) FitWidth(Txt(tile, bonus, 30, new Vector2(.5f, .5f), new Vector2(0, -46), Kit.A(ink, 0.85f), TextAnchor.MiddleCenter, 760), 30, 780);
+            else if (i < day) Txt(tile, "CLAIMED", 28, new Vector2(.5f, .5f), new Vector2(0, -54), Green);
             if (i == day) todayTile = tile;
         }
         if (todayTile) StartCoroutine(Pulse(todayTile));
 
         float y = 110;
-        if (adOffer) Button(card, (Mobile.Native && Ads.AdFree ? "FREE: " : "WATCH AD: ") + "CLAIM 2× (" + Kit.Money(amounts[day] * 2) + ")", new Vector2(.5f, 0), new Vector2(0, y + 150), new Vector2(760, 120), Gold, Ink, () => { CloseModal(); claim(true); }, out _);
-        Button(card, "CLAIM " + Kit.Money(amounts[day]), new Vector2(.5f, 0), new Vector2(0, y), new Vector2(760, 120), Kit.Hex("#35C46A"), Color.white, () => { CloseModal(); claim(false); }, out _);
-        modalBack = () => claim(false);   // Android back still pays out
+        Button adBtn = null, okBtn = null;
+        if (adOffer) adBtn = Button(card, (Mobile.Native && Ads.AdFree ? "FREE: " : "WATCH AD: ") + "CLAIM 2× (" + Kit.Money(amounts[day] * 2) + ")", new Vector2(.5f, 0), new Vector2(0, y + 150), new Vector2(760, 120), Gold, Ink, () => { var from = adBtn.transform.position; CloseModal(); DailyPay(from, claim, true); }, out _);
+        okBtn = Button(card, "CLAIM " + Kit.Money(amounts[day]), new Vector2(.5f, 0), new Vector2(0, y), new Vector2(760, 120), Kit.Hex("#35C46A"), Color.white, () => { var from = okBtn.transform.position; CloseModal(); DailyPay(from, claim, false); }, out _);
+        modalBack = () => DailyPay(root.position, claim, false);   // Android back still pays out (bills from the middle of the screen)
+    }
+
+    // The claim's feel: a buzz and bills from the tapped button into the wallet (Game.ClaimDaily plays the claim sound).
+    // Only when the money landed on the tap; with a video in between, Game pays out after it and this stays quiet.
+    void DailyPay(Vector3 from, Action<bool> claim, bool doubled)
+    {
+        double before = Game.I.Money;
+        claim(doubled);
+        if (Game.I.Money <= before) return;
+        Haptic.Medium();
+        CashBurst(from, 10);
     }
 
     System.Collections.IEnumerator Pulse(RectTransform r)

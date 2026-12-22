@@ -52,7 +52,7 @@ public partial class UI : MonoBehaviour
     Image objChipImg, arrowImg, arrowGlow;
     HudBar expBar, questBar;
     float moneyPunch, questPunch, objShown; double shownMoney;
-    string lastHint;
+    string lastHint, lastQuest;
     public bool Blocking => (modal != null && modalBlocks) || Paused || TitleUp;
     bool modalBlocks;
     RectTransform modal;
@@ -162,12 +162,27 @@ public partial class UI : MonoBehaviour
 
     static void Shadow(Text t, float d = 3) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.6f); o.effectDistance = new Vector2(d, -d); }
 
+    // One-line labels overflow instead of clipping, so a long string runs into its neighbour. This drops the font
+    // (never under `min`) until the string fits `w`. Call it again whenever the string changes.
+    static void FitWidth(Text t, int size, float w, int min = 24)
+    {
+        t.fontSize = size;
+        float pw = t.preferredWidth;
+        if (pw > w) t.fontSize = Mathf.Max(min, Mathf.FloorToInt(size * w / pw));
+    }
+
+    // Apple's 44 pt minimum tap target is about 122 of these units on a 393 pt wide phone.
+    const float MinTap = 124f;
+
     Button Button(Transform p, string label, Vector2 anchor, Vector2 pos, Vector2 size, Color bg, Color fg, Action onClick, out Text text)
     {
         // shadow, face and gloss are all children so the shadow sits under the face (a parent Image would draw first)
         var rt = Rect("btn", p, anchor, pos, size);
         var sh = Sliced(rt, HudArt.Round, new Color(0, 0, 0, 0.3f), -3); sh.rectTransform.anchoredPosition = new Vector2(0, -7);
         var img = Sliced(rt, HudArt.Round, bg); img.raycastTarget = true;
+        // a button drawn smaller than MinTap keeps its look and takes taps from an invisible margin (negative padding grows the hit area)
+        float px = Mathf.Max(0, (MinTap - size.x) * 0.5f), py = Mathf.Max(0, (MinTap - size.y) * 0.5f);
+        img.raycastPadding = new Vector4(-px, -py, -px, -py);
         Sliced(rt, HudArt.GlossRound, new Color(1, 1, 1, 0.55f));
         var b = rt.gameObject.AddComponent<Button>();
         b.targetGraphic = img;
@@ -275,61 +290,128 @@ public partial class UI : MonoBehaviour
     }
 
     // ---------------- floating text ----------------
+    // Labels and bills are pooled and stepped from LateUpdate (TickFx): nothing is created or destroyed per call
+    // once the pools have warmed up, and there is no coroutine per label.
+    class FloatItem { public RectTransform rt; public Image bg; public Text t; public Vector3 world; public Color c; public float k; public int born; }
+    readonly List<FloatItem> floats = new List<FloatItem>();
+    readonly Stack<FloatItem> floatPool = new Stack<FloatItem>();
+
     public void FloatText(Vector3 world, string s, Color c, int size = 48)
     {
-        var rt = Rect("float", fx, Vector2.zero, Vector2.zero, new Vector2(200, size * 1.6f));
-        var bg = Sliced(rt, HudArt.Round, new Color(0.03f, 0.05f, 0.1f, 0.78f));
-        var t = Txt(rt, s, size, new Vector2(.5f, .5f), Vector2.zero, c, TextAnchor.MiddleCenter, 1000);
-        Shadow(t, 2);
-        rt.sizeDelta = new Vector2(t.preferredWidth + 48, size * 1.55f);
-        StartCoroutine(Rise(rt, bg, t, world));
+        FloatItem f;
+        if (floatPool.Count > 0)
+        {
+            f = floatPool.Pop();
+            int fs = Mathf.Max(size, 24);   // the floor Txt applies
+            f.rt.gameObject.SetActive(true); f.rt.SetAsLastSibling();   // newest on top, as when each label was a new object
+            f.t.fontSize = fs; f.t.rectTransform.sizeDelta = new Vector2(1000, fs * 1.4f); f.t.text = s;
+        }
+        else
+        {
+            f = new FloatItem();
+            f.rt = Rect("float", fx, Vector2.zero, Vector2.zero, new Vector2(200, size * 1.6f));
+            f.bg = Sliced(f.rt, HudArt.Round, new Color(0.03f, 0.05f, 0.1f, 0.78f));
+            f.t = Txt(f.rt, s, size, new Vector2(.5f, .5f), Vector2.zero, c, TextAnchor.MiddleCenter, 1000);
+            Shadow(f.t, 2);
+        }
+        f.rt.sizeDelta = new Vector2(f.t.preferredWidth + 48, size * 1.55f);
+        f.world = world; f.c = c; f.k = 0; f.born = Time.frameCount;
+        StepFloat(f);
+        floats.Add(f);
     }
 
-    System.Collections.IEnumerator Rise(RectTransform rt, Image bg, Text t, Vector3 world)
+    // one frame of a label: rises 150 units over 1.3 s, pops in, fades over the last third
+    void StepFloat(FloatItem f)
     {
-        float k = 0;
-        var c = t.color;
-        while (k < 1f && rt)
-        {
-            k += Time.unscaledDeltaTime / 1.3f;
-            var sp = Game.I.Cam.WorldToScreenPoint(world);
-            rt.position = sp + Vector3.up * (Mathf.Sqrt(k) * 150f * canvas.scaleFactor);
-            float s = k < 0.12f ? Mathf.Lerp(0.4f, 1.12f, k / 0.12f) : Mathf.Lerp(1.12f, 1f, (k - 0.12f) * 4f);
-            rt.localScale = Vector3.one * s;
-            float a = Mathf.Clamp01((1f - k) * 3f);
-            t.color = Kit.A(c, a); bg.color = new Color(0.03f, 0.05f, 0.1f, 0.78f * a);
-            yield return null;
-        }
-        if (rt) Destroy(rt.gameObject);
+        f.k += Time.unscaledDeltaTime / 1.3f;
+        float k = f.k;
+        var sp = Game.I.Cam.WorldToScreenPoint(f.world);
+        f.rt.position = sp + Vector3.up * (Mathf.Sqrt(k) * 150f * canvas.scaleFactor);
+        float s = k < 0.12f ? Mathf.Lerp(0.4f, 1.12f, k / 0.12f) : Mathf.Lerp(1.12f, 1f, (k - 0.12f) * 4f);
+        f.rt.localScale = Vector3.one * s;
+        float a = Mathf.Clamp01((1f - k) * 3f);
+        f.t.color = Kit.A(f.c, a); f.bg.color = new Color(0.03f, 0.05f, 0.1f, 0.78f * a);
     }
 
     // Bills collected at the cash pile fly up into the wallet.
+    class FlyItem { public RectTransform rt; public Vector3 from, mid; public float k, spin, wait; public int born; }
+    readonly List<FlyItem> flies = new List<FlyItem>();
+    readonly Stack<FlyItem> flyPool = new Stack<FlyItem>();
+    RectTransform fxTop;   // bills from a claim button fly over the open card; made on first use
     float lastFly;
     public void CashFly(Vector3 world)
     {
         if (Time.unscaledTime - lastFly < 0.045f) return;
         lastFly = Time.unscaledTime;
-        var img = Img(fx, Kit.CashSprite, Vector2.zero, Vector2.zero, new Vector2(64, 34));
-        StartCoroutine(FlyCash(img.rectTransform, Game.I.Cam.WorldToScreenPoint(world + Vector3.up)));
+        SpawnFly(fx, Game.I.Cam.WorldToScreenPoint(world + Vector3.up), 0);
     }
 
-    System.Collections.IEnumerator FlyCash(RectTransform rt, Vector3 from)
+    // The same bills from a point on screen (a claim button): `count` of them leave a beat apart and land in the wallet.
+    public void CashBurst(Vector3 screen, int count = 8)
     {
-        float k = 0, spin = UnityEngine.Random.Range(-200f, 200f);
-        var mid = from + new Vector3(UnityEngine.Random.Range(-120f, 120f), UnityEngine.Random.Range(60f, 200f), 0) * canvas.scaleFactor;
-        while (k < 1f && rt)
+        if (!fxTop) fxTop = Fill("fxTop", root);
+        fxTop.SetAsLastSibling();   // above the card that is open, or the one that just rebuilt
+        for (int i = 0; i < count; i++) SpawnFly(fxTop, screen, i * 0.045f);
+    }
+
+    void SpawnFly(RectTransform layer, Vector3 from, float wait)
+    {
+        FlyItem f;
+        if (flyPool.Count > 0)
         {
-            k += Time.unscaledDeltaTime / 0.55f;
-            float e = k * k * (3f - 2f * k);
-            var to = walletIcon.position;
-            var a = Vector3.Lerp(from, mid, e); var b = Vector3.Lerp(mid, to, e);
-            rt.position = Vector3.Lerp(a, b, e);
-            rt.localRotation = Quaternion.Euler(0, 0, spin * k);
-            rt.localScale = Vector3.one * Mathf.Lerp(1.15f, 0.7f, e);
-            yield return null;
+            f = flyPool.Pop();
+            if (f.rt.parent != layer) f.rt.SetParent(layer, false);
+            f.rt.gameObject.SetActive(true); f.rt.SetAsLastSibling();
         }
-        if (rt) Destroy(rt.gameObject);
-        moneyPunch = 1f;
+        else
+        {
+            f = new FlyItem();
+            f.rt = Img(layer, Kit.CashSprite, Vector2.zero, Vector2.zero, new Vector2(64, 34)).rectTransform;
+        }
+        f.from = from; f.k = 0; f.wait = wait; f.born = Time.frameCount;
+        f.spin = UnityEngine.Random.Range(-200f, 200f);
+        f.mid = from + new Vector3(UnityEngine.Random.Range(-120f, 120f), UnityEngine.Random.Range(60f, 200f), 0) * canvas.scaleFactor;
+        if (wait > 0) f.rt.localScale = Vector3.zero; else StepFly(f);   // a bill that is waiting its turn stays hidden
+        flies.Add(f);
+    }
+
+    // one frame of a bill: an arc from where it started, over `mid`, into the wallet icon in 0.55 s
+    void StepFly(FlyItem f)
+    {
+        f.k += Time.unscaledDeltaTime / 0.55f;
+        float k = f.k, e = k * k * (3f - 2f * k);
+        var to = walletIcon.position;
+        var a = Vector3.Lerp(f.from, f.mid, e); var b = Vector3.Lerp(f.mid, to, e);
+        f.rt.position = Vector3.Lerp(a, b, e);
+        f.rt.localRotation = Quaternion.Euler(0, 0, f.spin * k);
+        f.rt.localScale = Vector3.one * Mathf.Lerp(1.15f, 0.7f, e);
+    }
+
+    // Steps every live label and bill once a frame. Each took its first step when it spawned, and goes back to its
+    // pool on the frame after it finishes: the same frames the old coroutines drew.
+    void TickFx()
+    {
+        int frame = Time.frameCount;
+        for (int i = floats.Count - 1; i >= 0; i--)
+        {
+            var f = floats[i];
+            if (f.born == frame) continue;
+            if (f.k < 1f) { StepFloat(f); continue; }
+            f.rt.gameObject.SetActive(false);
+            floats[i] = floats[floats.Count - 1]; floats.RemoveAt(floats.Count - 1);
+            floatPool.Push(f);
+        }
+        for (int i = flies.Count - 1; i >= 0; i--)
+        {
+            var f = flies[i];
+            if (f.born == frame) continue;
+            if (f.wait > 0) { f.wait -= Time.unscaledDeltaTime; if (f.wait > 0) continue; }
+            if (f.k < 1f) { StepFly(f); continue; }
+            f.rt.gameObject.SetActive(false);
+            flies[i] = flies[flies.Count - 1]; flies.RemoveAt(flies.Count - 1);
+            flyPool.Push(f);
+            moneyPunch = 1f;   // the wallet bumps as each bill lands
+        }
     }
 
     // ---------------- celebration banner (unlocks, hires, new depot) ----------------
@@ -426,22 +508,29 @@ public partial class UI : MonoBehaviour
         upgradeRefresh.Clear();
     }
 
+    // A stat as Game's own formula gives it at another upgrade level: set the saved level, read it, put the level back.
+    static double StatAt(ref int lv, int at, Func<double> read) { int was = lv; lv = at; double v = read(); lv = was; return v; }
+    const string Then = " › ";   // "now › next" (the font has no arrow glyph)
+
     public void OpenUpgrades()
     {
         var g = Game.I;
-        var rows = new List<(string code, string name, string desc, Color c, Func<int> lv, int max, Func<double> cost, Action buy)>
+        // pre + at(level) + post reads "Walk 4.6 m/s"; a row shows this level and the next one
+        var rows = new List<(string code, string name, string pre, Func<int, string> at, string post, Color c, Func<int> lv, int max, Func<double> cost, Action buy)>
         {
-            (">>", "SPEED", "Walk faster", Cyan, () => g.Save.lvSpeed, 6, () => g.UpgradeCost(0), () => g.Save.lvSpeed++),
-            ("+2", "CAPACITY", "Carry more boxes", Gold, () => g.Save.lvCap, 8, () => g.UpgradeCost(1), () => g.Save.lvCap++),
-            ("$", "PROFIT", "+20% per box shipped", Green, () => g.Save.lvProfit, 10, () => g.UpgradeCost(2), () => g.Save.lvProfit++),
+            (">>", "SPEED", "Walk ", l => StatAt(ref g.Save.lvSpeed, l, () => g.MoveSpeed).ToString("0.0"), " m/s", Cyan, () => g.Save.lvSpeed, 6, () => g.UpgradeCost(0), () => g.Save.lvSpeed++),
+            ("+2", "CAPACITY", "Carry ", l => StatAt(ref g.Save.lvCap, l, () => g.Capacity).ToString("0"), " boxes", Gold, () => g.Save.lvCap, 8, () => g.UpgradeCost(1), () => g.Save.lvCap++),
+            // the bonus over an un-upgraded box, so depot, express and power-pack multipliers cancel out
+            ("$", "PROFIT", "Pay ", l => "+" + Math.Round((StatAt(ref g.Save.lvProfit, l, () => g.BoxPrice) / StatAt(ref g.Save.lvProfit, 0, () => g.BoxPrice) - 1) * 100) + "%", " per box", Green, () => g.Save.lvProfit, 10, () => g.UpgradeCost(2), () => g.Save.lvProfit++),
         };
-        if (g.StaffCount > 0) rows.Add(("x2", "CREW", "Faster, stronger crew", Pink, () => g.Save.lvStaff, 6, () => g.UpgradeCost(3), () => g.Save.lvStaff++));
+        if (g.StaffCount > 0) rows.Add(("x2", "CREW", "Crew speed ", l => "×" + StatAt(ref g.Save.lvStaff, l, () => g.StaffSpeed).ToString("0.0"), "", Pink, () => g.Save.lvStaff, 6, () => g.UpgradeCost(3), () => g.Save.lvStaff++));
 
         var card = Modal(250 + rows.Count * 168, false);
         upgrades = card;
         Txt(card, "OPS TERMINAL", 26, new Vector2(.5f, 1), new Vector2(0, -50), Cyan);
         var title = Txt(card, "UPGRADES", 60, new Vector2(.5f, 1), new Vector2(0, -100), Color.white); Shadow(title, 3);
         Button(card, "X", new Vector2(1, 1), new Vector2(-70, -74), new Vector2(84, 84), new Color(1, 1, 1, 0.1f), Color.white, CloseUpgrades, out _);
+        var buyCol = Kit.Hex("#35C46A");
         for (int i = 0; i < rows.Count; i++)
         {
             var r = rows[i];
@@ -451,7 +540,7 @@ public partial class UI : MonoBehaviour
             var ring = Img(row, HudArt.RingS, new Vector2(0, .5f), new Vector2(76, 0), new Vector2(104, 104)); ring.color = r.c;
             Txt(row, r.code, 40, new Vector2(0, .5f), new Vector2(76, 0), r.c, TextAnchor.MiddleCenter, 104);
             var nm = Txt(row, r.name, 40, new Vector2(0, .5f), new Vector2(150, 30), Color.white, TextAnchor.MiddleLeft, 340); nm.rectTransform.pivot = new Vector2(0, .5f);
-            var ds = Txt(row, r.desc, 26, new Vector2(0, .5f), new Vector2(150, -6), Soft, TextAnchor.MiddleLeft, 340); ds.rectTransform.pivot = new Vector2(0, .5f);
+            var st = Txt(row, "", 30, new Vector2(0, .5f), new Vector2(150, -8), Color.white, TextAnchor.MiddleLeft, 440); st.rectTransform.pivot = new Vector2(0, .5f);
             // level pips
             var pips = new List<Image>();
             for (int k = 0; k < r.max; k++)
@@ -460,7 +549,8 @@ public partial class UI : MonoBehaviour
                 pips.Add(pip);
             }
             Text costText = null; Button btn = null;
-            btn = Button(row, "", new Vector2(1, .5f), new Vector2(-140, 0), new Vector2(230, 100), Kit.Hex("#35C46A"), Color.white, () =>
+            int shownLv = -1; double shownMult = 0, cost = 0; float pop = 0;
+            btn = Button(row, "", new Vector2(1, .5f), new Vector2(-140, 0), new Vector2(230, 116), buyCol, Color.white, () =>
             {
                 if (r.lv() >= r.max) return;
                 double c = r.cost();
@@ -468,7 +558,8 @@ public partial class UI : MonoBehaviour
                 g.AddMoney(-c, false);
                 r.buy(); g.Progress(MissionType.Buy);
                 g.Persist();
-                Sfx.I.LevelUp(); WebBridge.Vibrate(25);
+                Sfx.I.LevelUp(); Haptic.Medium();
+                pop = 1f;
                 foreach (var a in upgradeRefresh) a();
             }, out costText);
             costText.fontSize = 38;
@@ -476,11 +567,24 @@ public partial class UI : MonoBehaviour
             {
                 int lv = r.lv();
                 bool max = lv >= r.max;
-                for (int k = 0; k < pips.Count; k++) pips[k].color = k < lv ? r.c : new Color(1, 1, 1, 0.12f);
-                costText.text = max ? "MAX" : Kit.Money(r.cost());
-                bool afford = !max && g.Money >= r.cost();
-                ((Image)btn.targetGraphic).color = max ? new Color(1, 1, 1, 0.12f) : afford ? Kit.Hex("#35C46A") : new Color(1, 1, 1, 0.1f);
+                double mult = g.DepotMult;
+                if (lv != shownLv || mult != shownMult)   // this runs every frame while the card is up: build the strings only when the level moves
+                {
+                    shownLv = lv; shownMult = mult;
+                    cost = max ? 0 : r.cost();
+                    for (int k = 0; k < pips.Count; k++) pips[k].color = k < lv ? r.c : new Color(1, 1, 1, 0.12f);
+                    costText.text = max ? "MAX" : Kit.Money(cost);
+                    st.text = r.pre + r.at(lv) + (max ? "" : Then + "<color=#6dff9a>" + r.at(lv + 1) + "</color>") + r.post;   // the next value in Green
+                    FitWidth(st, 30, 440);   // from x 150 to the button's left edge at 605, less a gap
+                }
+                bool afford = !max && g.Money >= cost;
+                ((Image)btn.targetGraphic).color = max ? new Color(1, 1, 1, 0.12f) : afford ? buyCol : new Color(1, 1, 1, 0.1f);
                 costText.color = afford || max ? Color.white : new Color(1, 1, 1, 0.45f);
+                if (pop > 0)   // just bought: the lit pips jump, the new one most
+                {
+                    pop = Mathf.MoveTowards(pop, 0, Time.unscaledDeltaTime * 4f);
+                    for (int k = 0; k < pips.Count; k++) pips[k].rectTransform.localScale = Vector3.one * (1f + pop * (k == lv - 1 ? 0.9f : k < lv ? 0.3f : 0f));
+                }
             };
             upgradeRefresh.Add(refresh);
             refresh();
@@ -498,9 +602,11 @@ public partial class UI : MonoBehaviour
         var b = Txt(card, body, 36, new Vector2(.5f, 1), new Vector2(0, -220), Soft, TextAnchor.MiddleCenter, 820);
         b.horizontalOverflow = HorizontalWrapMode.Wrap; b.rectTransform.sizeDelta = new Vector2(820, 160);
         float y = 150;
-        if (ad != null) Button(card, (WebBridge.AdFree ? "FREE: " : "WATCH AD: ") + ad, new Vector2(.5f, 0), new Vector2(0, y + 150), new Vector2(720, 120), Gold, Ink, () => { CloseModal(); onAd(); }, out _);
-        Button(card, ok, new Vector2(.5f, 0), new Vector2(cancel != null ? 180 : 0, y - (ad != null ? 10 : 0)), new Vector2(cancel != null ? 340 : 720, 120), Kit.Hex("#35C46A"), Color.white, () => { CloseModal(); onOk?.Invoke(); }, out _);
-        if (cancel != null) Button(card, cancel, new Vector2(.5f, 0), new Vector2(-190, y), new Vector2(340, 120), new Color(1, 1, 1, 0.12f), Color.white, CloseModal, out _);
+        // labels carry amounts and depot names: each shrinks to stay inside its button
+        if (ad != null) { Button(card, (WebBridge.AdFree ? "FREE: " : "WATCH AD: ") + ad, new Vector2(.5f, 0), new Vector2(0, y + 150), new Vector2(720, 120), Gold, Ink, () => { CloseModal(); onAd(); }, out var adText); FitWidth(adText, 44, 680); }
+        Button(card, ok, new Vector2(.5f, 0), new Vector2(cancel != null ? 180 : 0, y - (ad != null ? 10 : 0)), new Vector2(cancel != null ? 340 : 720, 120), Kit.Hex("#35C46A"), Color.white, () => { CloseModal(); onOk?.Invoke(); }, out var okText);
+        FitWidth(okText, 44, cancel != null ? 310 : 680);
+        if (cancel != null) { Button(card, cancel, new Vector2(.5f, 0), new Vector2(-190, y), new Vector2(340, 120), new Color(1, 1, 1, 0.12f), Color.white, CloseModal, out var cancelText); FitWidth(cancelText, 44, 310); }
     }
 
     // ---------------- pause (Play build) ----------------
@@ -527,7 +633,8 @@ public partial class UI : MonoBehaviour
         rsl.fontSize = 28;
         privacyBtn = Button(card, "AD CHOICES", new Vector2(.5f, 1), new Vector2(0, -905), new Vector2(220, 96), new Color(1, 1, 1, 0.1f), Soft, Ads.ShowPrivacyOptions, out var pl);
         pl.fontSize = 28;
-        Button(card, "PRIVACY POLICY", new Vector2(.5f, 1), new Vector2(0, -1015), new Vector2(340, 84), new Color(1, 1, 1, 0.1f), Soft, Ads.OpenPrivacyPolicy, out var ppl);
+        // 124 under the row above (was 110), so the two MinTap hit areas meet instead of overlapping
+        Button(card, "PRIVACY POLICY", new Vector2(.5f, 1), new Vector2(0, -1029), new Vector2(340, 84), new Color(1, 1, 1, 0.1f), Soft, Ads.OpenPrivacyPolicy, out var ppl);
         ppl.fontSize = 28;
         Txt(card, "Your depot saves automatically", 28, new Vector2(.5f, 0), new Vector2(0, 70), Soft);
         pauseUI.gameObject.SetActive(false);
@@ -626,7 +733,7 @@ public partial class UI : MonoBehaviour
         questCard.gameObject.SetActive(g.QuestVisible && !Blocking);
         if (g.QuestVisible)
         {
-            questText.text = g.QuestText;
+            if (g.QuestText != lastQuest) { lastQuest = g.QuestText; questText.text = lastQuest; FitWidth(questText, 32, 420); }   // "Ship 16 boxes · $40" has to stay on the 480 card
             questBar.Set(g.QuestProgress, udt);
             questCount.text = Mathf.RoundToInt(g.QuestProgress * 100) + "%";
             questPunch = Mathf.MoveTowards(questPunch, 0, udt * 3f);
@@ -663,6 +770,7 @@ public partial class UI : MonoBehaviour
 
     void LateUpdate()
     {
+        TickFx();
         var cam = Game.I.Cam;
         for (int i = tags.Count - 1; i >= 0; i--)
         {

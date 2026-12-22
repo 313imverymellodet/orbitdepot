@@ -38,9 +38,10 @@ public partial class Game
     public bool MissionClaimed(int i) => Save.mClaimed[i];
     public bool AllMissionsClaimed { get { foreach (var c in Save.mClaimed) if (!c) return false; return Save.mClaimed.Count > 0; } }
     public bool MissionBonusClaimed => Save.mBonus;
-    public double MissionReward => Math.Round(Math.Max(80 * DepotMult, IncomePerMin * 2));
-    public double MissionBonus => Math.Round(Math.Max(250 * DepotMult, IncomePerMin * 6));
-    public bool DailyHubOpen => Save.tut >= (int)TutStep.Done;   // the DAILY button appears once training is over
+    public double MissionReward => Math.Round(Math.Max(80 * DepotMult, LumpPerMin * 2));
+    public double MissionBonus => Math.Round(Math.Max(250 * DepotMult, LumpPerMin * 6));
+    // the DAILY button appears after the first quest, once its banner has cleared (players who already had the hub keep it: see DailyUnlocked)
+    public bool DailyHubOpen => DailyUnlocked && (dailyQuietT <= 0 || Save.mDay > 0);
     public int ClaimsWaiting
     {
         get
@@ -87,7 +88,7 @@ public partial class Game
         if (i < 0 || Save.mClaimed[i] || MissionDone(i)) return;
         Save.mProg[i] += amount;
         dirty = true;
-        if (MissionDone(i)) { Sfx.I.LevelUp(); Toast("MISSION DONE: " + MissionText(i).ToUpper()); }
+        if (MissionDone(i)) { Sfx.I.QuestDone(); Toast("MISSION DONE: " + MissionText(i).ToUpper()); }
     }
 
     public void ClaimMission(int i, double amount)
@@ -95,7 +96,7 @@ public partial class Game
         if (i >= MissionCount || !MissionDone(i) || Save.mClaimed[i]) return;
         Save.mClaimed[i] = true;
         AddMoney(amount, true, true);
-        Sfx.I.LevelUp();
+        ClaimFeel();
         WebBridge.Event("mission_" + (MissionType)Save.mKind[i]);
         Persist();
     }
@@ -108,13 +109,21 @@ public partial class Game
             if (Save.mBonus) return;
             Save.mBonus = true;
             AddMoney(amount * mult, true, true);
-            Sfx.I.LevelUp();
+            ClaimFeel();
             UI.I.Celebrate("ALL MISSIONS DONE", "+" + Kit.Money(amount * mult), "Your crew is proud of you", Kit.Hex("#FFC93C"));
             WebBridge.Event("missions_bonus");
             Persist();
             AskForReview();
         }
         if (video) Rewarded("ad_missions2x", ok => Pay(ok ? 2 : 1)); else Pay(1);
+    }
+
+    // a claimed reward lands the same way every time: its own sound, a tap in the hand, coins at your feet
+    void ClaimFeel()
+    {
+        Sfx.I.Claim();
+        Haptic.Medium();
+        if (Player) Fx.Coins(Player.transform.position);
     }
 
     // ---------------------------------------------------------------- supply drop
@@ -124,13 +133,13 @@ public partial class Game
     public void OpenDrop()
     {
         if (!DropReady || UI.I.Blocking) return;
-        double amount = Math.Round(Math.Max(40 * DepotMult, IncomePerMin));
+        double amount = Math.Round(Math.Max(40 * DepotMult, LumpPerMin));
         void Take(int mult)
         {
             if (!DropReady) return;
             DropReady = false; dropT = DropEvery;
             AddMoney(amount * mult, true, true);
-            Sfx.I.LevelUp();
+            Sfx.I.Claim();
             Toast("+" + Kit.Money(amount * mult));
             Progress(MissionType.Drop);
         }
@@ -197,7 +206,7 @@ public partial class Game
     {
         if (!DailyHubOpen) return;
         if (Save.mDay != Today && !UI.I.Blocking) DealMissions();
-        if (!DropReady && (dropT -= dt) <= 0) { DropReady = true; Sfx.I.Pop(); }
+        if (!DropReady && (dropT -= dt) <= 0) { DropReady = true; Sfx.I.Pop(false); }
         offerT = UI.I.Blocking ? 0 : offerT + Time.unscaledDeltaTime;
         if (offerT > 6f && NoAdsOfferDue) OfferNoAds();   // only once play has been quiet for a few seconds
     }

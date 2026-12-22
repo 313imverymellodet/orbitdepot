@@ -180,17 +180,28 @@ public class Player : MonoBehaviour
     }
 
     // Stay put while the current zone still has work for us; otherwise pick the next job in the flow.
-    Zone ChooseZone(Game g)
+    // Reads the floor and changes nothing, so Game also asks it where to point a human player's "next job" arrow.
+    // Never null: with nothing to do it answers the packing table (the bot's waiting spot).
+    public Zone ChooseZone(Game g)
     {
         var pos = transform.position;
         Item? top = Stack.Empty ? (Item?)null : Stack.TopType;
         bool full = Stack.Full || (top.HasValue && Items.Bulky(top.Value));
-        if (autoZone && autoZone.Has(pos))
+        // the zone being worked: for the bot, the goal it chose once it is standing on it; a human has no goal, so whichever loading zone they stand in
+        Zone here = null;
+        if (g.AutoPlay) { if (autoZone && autoZone.Has(pos)) here = autoZone; }
+        else if (g.Rack.Front.Has(pos)) here = g.Rack.Front;
+        else if (g.Pack.PackZone.Has(pos)) here = g.Pack.PackZone;
+        else if (g.Pack.CartZone.Has(pos)) here = g.Pack.CartZone;
+        else if (g.Bulk.Zone.Has(pos)) here = g.Bulk.Zone;
+        else if (g.Out.Cash.Zone.Has(pos)) here = g.Out.Cash.Zone;
+        if (here)
         {
-            if (autoZone == g.Rack.Front && !full && g.Orders > 0 && g.Rack.Stock > 0 && (top == null || top == Item.Tote)) return autoZone;
-            if (autoZone == g.Pack.PackZone && g.Pack.OnInfeed > 0 && !g.Pack.PackerBot && g.Pack.Cart.Count < g.Pack.Cart.Capacity) return autoZone;
-            if (autoZone == g.Bulk.Zone && !full && g.Bulk.Slots.Count > 0 && (top == null || top == Item.Carton) && g.Rack.Stock + Stack.Count < g.Rack.Cap) return autoZone;
-            if (autoZone == g.Out.Cash.Zone && !g.Out.Cash.Pile.Empty) return autoZone;
+            if (here == g.Rack.Front && !full && g.Orders > 0 && g.Rack.Stock > 0 && (top == null || top == Item.Tote)) return here;
+            if (here == g.Pack.PackZone && g.Pack.OnInfeed > 0 && !g.Pack.PackerBot && g.Pack.Cart.Count < g.Pack.Cart.Capacity) return here;
+            if (here == g.Pack.CartZone && !full && !g.Pack.Cart.Empty && (top == null || top == Item.Parcel)) return here;   // leave with a full load, not the first parcel
+            if (here == g.Bulk.Zone && !full && g.Bulk.Slots.Count > 0 && (top == null || top == Item.Carton) && g.Rack.Stock + Stack.Count < g.Rack.Cap) return here;
+            if (here == g.Out.Cash.Zone && !g.Out.Cash.Pile.Empty) return here;
         }
         if (top == Item.Gaylord) return g.Out.Zone;
         if (top == Item.Parcel) return g.Sort.DropZone;

@@ -10,12 +10,18 @@ public class Sfx : MonoBehaviour
     AudioSource[] voices; int next;
     AudioSource music;
     AudioClip pop, drop, coin, register, unlock, whoosh, click, trash, deny, levelUp, scan, tape, lift;
+    AudioClip horn, maxThunk, powerDown, claim, questDone;
     float lastScan;
     public bool Muted { get; private set; }
     System.Random rnd = new System.Random(3);
     float N() => (float)(rnd.NextDouble() * 2 - 1);
-    float lastCoin;
-    int coinStep;
+    // The newer clips take their noise from a second generator: drawing from rnd would shift the stream Music() reads and change the loop.
+    System.Random rnd2 = new System.Random(11);
+    float N2() => (float)(rnd2.NextDouble() * 2 - 1);
+    // pitch runs: one step counter per sound
+    const int RunPop = 0, RunDrop = 1, RunScan = 2, RunTape = 3, RunCoin = 4;
+    readonly float[] runLast = new float[5];
+    readonly int[] runStep = new int[5];
 
     void Awake()
     {
@@ -40,8 +46,10 @@ public class Sfx : MonoBehaviour
         s.pitch = pitch; s.PlayOneShot(c, vol);
     }
 
-    public void Pop() => Play(pop, 0.35f, Random.Range(0.92f, 1.12f));
-    public void Drop() => Play(drop, 0.35f, Random.Range(0.95f, 1.05f));
+    // Pop, Drop, Scan and Tape climb like coins do; the random detune stays, but small enough that a 4% step still reads as a step.
+    // run = false for crew, trucks and belts: only the player's own carrying climbs, or their bursts would push the run to its top note.
+    public void Pop(bool run = true) => Play(pop, 0.35f, (run ? Run(RunPop) : 1f) * Random.Range(0.985f, 1.015f));
+    public void Drop(bool run = true) => Play(drop, 0.35f, (run ? Run(RunDrop) : 1f) * Random.Range(0.985f, 1.015f));
     public void Register() => Play(register, 0.55f);
     public void Unlock() => Play(unlock, 0.6f);
     public void Whoosh() => Play(whoosh, 0.5f);
@@ -50,19 +58,31 @@ public class Sfx : MonoBehaviour
     public void Deny() => Play(deny, 0.35f);
     public void LevelUp() => Play(levelUp, 0.6f);
     // warehouse sounds: barcode scanner beep, packing-tape zip, forklift hydraulics
-    public void Scan() { if (Time.unscaledTime - lastScan < 0.06f) return; lastScan = Time.unscaledTime; Play(scan, 0.28f, Random.Range(0.98f, 1.03f)); }
-    public void Tape() => Play(tape, 0.4f, Random.Range(0.9f, 1.1f));
+    // Scan and Tape get a 0.5 s window: a pick takes 0.42 s, so at 0.4 s the player's own picking would never chain.
+    // run = false for crew and machines, which scan nonstop and would hold the run at its top note.
+    public void Scan(bool run = true) { if (Time.unscaledTime - lastScan < 0.06f) return; lastScan = Time.unscaledTime; Play(scan, 0.28f, (run ? Run(RunScan, 0.5f) : 1f) * Random.Range(0.99f, 1.01f)); }
+    public void Tape() => Play(tape, 0.4f, Run(RunTape, 0.5f) * Random.Range(0.98f, 1.02f));
     public void Lift() => Play(lift, 0.45f);
     public void MusicBoost() => music.volume = 0.72f;
     public void Rush() { Play(unlock, 0.7f, 1.25f); music.pitch = 1.12f; }
-    public void RushEnd() => music.pitch = 1f;
+    // Peak season opens on the unlock jingle pitched up, so it closes on the descending sting pitched up.
+    public void RushEnd() { music.pitch = 1f; Play(powerDown, 0.4f, 1.26f); }
+    public void Horn() => Play(horn, 0.45f);
+    public void MaxThunk() => Play(maxThunk, 0.5f);
+    public void PowerDown() => Play(powerDown, 0.5f);
+    public void Claim() => Play(claim, 0.55f);
+    public void QuestDone() => Play(questDone, 0.6f);
 
     // Rapid coins climb in pitch — the "money vacuum" feeling.
-    public void Coin()
+    public void Coin() => Play(coin, 0.3f, Run(RunCoin, 0.5f));
+
+    // Each call inside the window is 4% higher than the last (14 steps at most); a pause starts the run over.
+    float Run(int id, float window = 0.4f)
     {
-        if (Time.unscaledTime - lastCoin > 0.5f) coinStep = 0;
-        lastCoin = Time.unscaledTime;
-        Play(coin, 0.3f, 1f + Mathf.Min(coinStep++, 14) * 0.04f);
+        float now = Time.unscaledTime;
+        if (now - runLast[id] > window) runStep[id] = 0;
+        runLast[id] = now;
+        return 1f + Mathf.Min(runStep[id]++, 14) * 0.04f;
     }
 
     static AudioClip Clip(string n, float[] d) { var c = AudioClip.Create(n, d.Length, 1, SR, false); c.SetData(d, 0); return c; }
@@ -123,6 +143,59 @@ public class Sfx : MonoBehaviour
             int k = Mathf.Min((int)(t / 0.06f), 4);
             ph += TAU * lu[k] * dt;
             return (Mathf.Sin(ph) + 0.25f * Mathf.Sin(ph * 3)) * Mathf.Exp(-(t - k * 0.06f) * (k < 4 ? 14 : 4)) * 0.4f;
+        }));
+
+        // ---- game-feel clips (noise comes from N2, see above)
+        float ph2 = 0;
+        ph = 0;
+        horn = Clip("horn", R(0.42f, (t, dt) =>
+        {
+            // two toots of a major third (G4 + B4), with a few harmonics so it honks instead of beeping
+            bool second = t >= 0.17f;
+            float u = second ? t - 0.17f : t;
+            float env = Mathf.Clamp01(u / 0.012f) * Mathf.Clamp01(((second ? 0.25f : 0.12f) - u) / (second ? 0.08f : 0.02f));
+            ph += TAU * 392f * dt; ph2 += TAU * 493.88f * dt;
+            return (Mathf.Sin(ph) + 0.4f * Mathf.Sin(ph * 2) + 0.2f * Mathf.Sin(ph * 3) + Mathf.Sin(ph2) + 0.4f * Mathf.Sin(ph2 * 2) + 0.2f * Mathf.Sin(ph2 * 3)) * env * 0.19f;
+        }));
+        ph = 0; lp = 0;
+        maxThunk = Clip("maxthunk", R(0.16f, (t, dt) =>
+        {
+            // a low body dropping in pitch, with overtones so it survives a phone speaker, under a soft noise thud
+            ph += TAU * Mathf.Lerp(210, 105, Mathf.Clamp01(t / 0.06f)) * dt;
+            lp += (N2() - lp) * 0.12f;
+            return ((Mathf.Sin(ph) + 0.5f * Mathf.Sin(ph * 2) + 0.2f * Mathf.Sin(ph * 3)) * 0.42f + lp * Mathf.Exp(-t * 70) * 0.9f) * Mathf.Exp(-t * 24) * Mathf.Clamp01(t / 0.004f);
+        }));
+        float[] pd = { 783.99f, 659.25f, 523.25f, 392f };
+        ph = 0;
+        powerDown = Clip("powerdown", R(0.5f, (t, dt) =>
+        {
+            int k = Mathf.Min((int)(t / 0.08f), 3);
+            float u = t - k * 0.08f;
+            ph += TAU * pd[k] * (k < 3 ? 1f : 1f - 0.25f * Mathf.Clamp01(u / 0.26f)) * dt;   // the last note sags, like something winding down
+            return (Mathf.Sin(ph) + 0.3f * Mathf.Sin(ph * 2)) * Mathf.Exp(-u * (k < 3 ? 12 : 6)) * 0.4f;
+        }));
+        float hp = 0;
+        ph = 0; ph2 = 0;
+        claim = Clip("claim", R(0.5f, (t, dt) =>
+        {
+            // "cha": two quick shakes of hiss (the drawer); "ching": a bright two-partial bell with a little shimmer
+            float nz = N2(), hiss = nz - hp; hp = nz;
+            float cha = t < 0.1f ? hiss * 0.22f * Mathf.Exp(-(t % 0.05f) * 70) : 0;
+            float u = t - 0.1f, ching = 0;
+            if (u >= 0) { ph += TAU * 2093f * dt; ph2 += TAU * 3135.96f * dt; ching = (Mathf.Sin(ph) + 0.6f * Mathf.Sin(ph2)) * (1f + 0.2f * Mathf.Sin(TAU * 30f * u)) * Mathf.Exp(-u * 9) * 0.36f; }
+            return cha + ching;
+        }));
+        float[] qf = { 659.25f, 659.25f, 783.99f, 1046.5f }, qs = { 0f, 0.11f, 0.19f, 0.3f };
+        ph = 0; ph2 = 0;
+        questDone = Clip("questdone", R(0.8f, (t, dt) =>
+        {
+            // "ta, ta-ta, TAAA": the repeated note, the rhythm and the brassier partials keep it apart from LevelUp's even arpeggio
+            int k = t < qs[1] ? 0 : t < qs[2] ? 1 : t < qs[3] ? 2 : 3;
+            float u = t - qs[k];
+            ph += TAU * qf[k] * dt;
+            float v = Mathf.Sin(ph) + 0.45f * Mathf.Sin(ph * 2) + 0.25f * Mathf.Sin(ph * 3);
+            if (k == 3) { ph2 += TAU * 1318.5f * dt; v += 0.6f * Mathf.Sin(ph2); }   // the held note gets a third on top
+            return v * Mathf.Clamp01(u / 0.006f) * Mathf.Exp(-u * (k < 3 ? 10 : 3.5f)) * 0.3f;
         }));
     }
 

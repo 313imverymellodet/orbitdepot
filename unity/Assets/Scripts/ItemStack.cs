@@ -14,8 +14,13 @@ public class ItemStack : MonoBehaviour
     public bool Spin;                        // slowly spin items (cash piles look alive)
     public bool Bulk;                        // a station that stores several pallets / bins side by side
 
-    class Entry { public Item type; public Transform t; public Vector3 from; public float k = 1f; public Quaternion fromRot; }
+    class Entry { public Item type; public Transform t; public Vector3 from; public float k = 1f; public Quaternion fromRot; public float land = 1f; }
     readonly List<Entry> items = new List<Entry>();
+
+    const float LandTime = 0.11f;                          // touchdown squash and spring back
+    const float RippleStep = 0.03f, RippleLen = 0.14f;     // the dip reaches one item further down every 30 ms
+    int rippleAt; float rippleT = 9f;                      // index that just landed, time since
+    bool maxed;                                            // the hands-full cue has fired and the stack has not dipped below capacity since
 
     public int Count => items.Count;
     public bool Full => items.Count >= Capacity;
@@ -41,6 +46,7 @@ public class ItemStack : MonoBehaviour
         var e = new Entry { type = type, t = t, from = t.position, fromRot = t.rotation, k = -delay / FlyTime };
         t.SetParent(transform, true);
         items.Add(e);
+        Feel(true);
     }
 
     // Spawn a fresh item at a world position and fly it in.
@@ -68,7 +74,9 @@ public class ItemStack : MonoBehaviour
         var e = items[items.Count - 1];
         items.RemoveAt(items.Count - 1);
         type = e.type;
+        Settle(e);
         e.t.SetParent(null, true);
+        Feel(false);
         return e.t;
     }
 
@@ -79,7 +87,9 @@ public class ItemStack : MonoBehaviour
             if (items[i].type != type) continue;
             var e = items[i];
             items.RemoveAt(i);
+            Settle(e);
             e.t.SetParent(null, true);
+            Feel(false);
             return e.t;
         }
         return null;
@@ -89,6 +99,7 @@ public class ItemStack : MonoBehaviour
     {
         foreach (var e in items) ItemPool.Release(e.type, e.t);
         items.Clear();
+        maxed = false;
     }
 
     // Move the top item into another stack. Returns true if something moved.
@@ -100,6 +111,8 @@ public class ItemStack : MonoBehaviour
             if (only.HasValue && e.type != only.Value) continue;
             if (!dst.CanAccept(e.type)) return false;
             items.RemoveAt(i);
+            Settle(e);
+            Feel(false);
             dst.Push(e.type, e.t);
             return true;
         }
@@ -107,6 +120,30 @@ public class ItemStack : MonoBehaviour
     }
 
     public IEnumerable<Item> Types() { foreach (var e in items) yield return e.type; }
+
+    // Only the player's hands talk back (crew and station stacks stay silent): a tick per item, and a double tap
+    // with a thunk on the item that fills them, once until they drop below capacity again.
+    void Feel(bool added)
+    {
+        var g = Game.I;
+        if (!g || !g.Player || g.Player.Stack != this) return;
+        if (items.Count < Capacity) maxed = false;
+        if (added && !maxed && items.Count >= Capacity)
+        {
+            maxed = true;
+            Haptic.Max();
+            if (Sfx.I) Sfx.I.MaxThunk();
+        }
+        else Haptic.Tick();
+    }
+
+    // An item leaving mid-squash takes its true scale with it: belts and Fly keep whatever scale they are handed.
+    void Settle(Entry e)
+    {
+        if (e.land >= 1f) return;
+        e.land = 1f;
+        e.t.localScale = Vector3.one * Items.Scale(e.type) / Mathf.Max(0.001f, transform.lossyScale.x);
+    }
 
     Vector3 Slot(int index)
     {
@@ -127,11 +164,16 @@ public class ItemStack : MonoBehaviour
     void LateUpdate()
     {
         float dt = Time.deltaTime;
+        float unit = 1f / Mathf.Max(0.001f, transform.lossyScale.x);
+        int per = Cols * Rows;
+        if (maxed && items.Count < Capacity) maxed = false;   // a capacity upgrade re-arms the hands-full cue
+        bool ripple = rippleT < 1f;
+        if (ripple) rippleT += dt;
         for (int i = 0; i < items.Count; i++)
         {
             var e = items[i];
             var local = Slot(i);
-            if (Cols * Rows == 1) local += Sway * local.y;
+            if (per == 1) local += Sway * local.y;
             if (e.k < 1f)
             {
                 e.k += dt / FlyTime;
@@ -142,13 +184,29 @@ public class ItemStack : MonoBehaviour
                 e.t.position = Vector3.Lerp(e.from, target, ek) + Vector3.up * Mathf.Sin(k * Mathf.PI) * ArcHeight;
                 e.t.rotation = Quaternion.Slerp(e.fromRot, transform.rotation, ek);
                 float s = Items.Scale(e.type) * (1f + Mathf.Sin(k * Mathf.PI) * 0.25f);
-                e.t.localScale = Vector3.one * s / Mathf.Max(0.001f, transform.lossyScale.x);
+                e.t.localScale = Vector3.one * s * unit;
+                if (e.k >= 1f) { e.land = 0f; rippleAt = i; rippleT = 0f; }   // touched down: squash from the next frame, and send a dip down the pile
             }
             else
             {
+                // the dip: whatever sits under the item that just landed sinks a little, each one a beat after the one above it
+                if (ripple && i < rippleAt && (rippleAt - i) % per == 0)
+                {
+                    int d = (rippleAt - i) / per;
+                    float u = (rippleT - d * RippleStep) / RippleLen;
+                    if (u > 0f && u < 1f) local.y -= Mathf.Sin(u * Mathf.PI) * 0.06f * unit / (1f + 0.3f * d);
+                }
                 e.t.localPosition = Vector3.Lerp(e.t.localPosition, local, 1f - Mathf.Exp(-dt * 25f));
                 e.t.localRotation = Spin ? Quaternion.Euler(0, Time.time * 40f + i * 17f, 0) : Quaternion.identity;
-                e.t.localScale = Vector3.one * Items.Scale(e.type) / Mathf.Max(0.001f, transform.lossyScale.x);
+                float s = Items.Scale(e.type) * unit;
+                if (e.land < 1f)
+                {
+                    // 1.15 wide / 0.8 tall on touchdown, back to rest through a slight overshoot
+                    float q = (1f - e.land) * Mathf.Cos(e.land * Mathf.PI * 1.5f);
+                    e.t.localScale = new Vector3(s * (1f + 0.15f * q), s * (1f - 0.2f * q), s * (1f + 0.15f * q));
+                    e.land += dt / LandTime;
+                }
+                else e.t.localScale = Vector3.one * s;
             }
         }
     }
