@@ -16,6 +16,8 @@ Run a fulfillment floor on a space station: receive cargo, rack it, pick orders,
 ### Systems
 - **Power Pack:** a bonus station. 60 s of 2× packing and 2× pay; it's a rewarded ad on portals and recharges for free otherwise.
 - **Peak season:** 2× orders and 1.5× pay for 45 s.
+- **Daily hub** (`GameDaily.cs`, `UIMissions.cs`): the DAILY button opens three missions a day plus a bonus for all three; a supply drop every 5 minutes of play; one missed day of the 7-day reward can be rescued.
+- **House rules for rewards:** every amount is on the card before the tap, a video only follows a tap, no random prizes, and nothing depends on what a player spends.
 - **Expansion pads:**
   - Crew hires.
   - Taller rack.

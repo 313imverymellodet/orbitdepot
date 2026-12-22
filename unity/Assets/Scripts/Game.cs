@@ -27,22 +27,95 @@ public class SaveData
     public double cashPile;
     public float powerLeft, powerCd = -1f, rushLeft;
     public float px, pz; public bool hasPos;
+    // daily reward: the local day it was last claimed (days since 2000-01-01, 0 = never) and that day's slot 0-6
+    public int dailyDay, dailyStreak, streakSaved;   // streakSaved: the day a missed day was rescued
+    // daily missions: the day they were dealt, then one entry per mission
+    public int mDay; public bool mBonus;
+    public List<int> mKind = new List<int>();
+    public List<double> mGoal = new List<double>(), mProg = new List<double>();
+    public List<bool> mClaimed = new List<bool>();
+    public int videos, offerVideos, offerDay;   // videos watched by choice, and when NO ADS was last offered
+    public int powerUses;     // Power Pack activations: the first is free, the first few come with a hint
+    public double rateSlow;   // income per second over ~3 minutes (0 = not known yet): steadies the lump rewards
 }
 
 // ORBIT DEPOT: run a fulfilment floor on a space station. Receive, store, restock, pick, pack, sort, ship.
-public class Game : MonoBehaviour
+public partial class Game : MonoBehaviour
 {
     public static Game I;
 
     // ------------------------------------------------ depots (prestige)
-    struct Depot { public string name; public Color floorA, floorB, line, accent, sky, wall; }
+    // A depot is a theme: deck colours, the ground behind the back wall, the light, the props out there and the floor wordmark.
+    // Props sit at ground level outside the deck (x, z); the trucks drive x = +-10.5 from z 13 to 28, so nothing stands within 2 of that.
+    struct Prop { public string model; public float size, x, z, yaw; }
+    static Prop P(string model, float size, float x, float z, float yaw = 0) => new Prop { model = model, size = size, x = x, z = z, yaw = yaw };
+    struct Depot
+    {
+        public string name; public Color floorA, floorB, line, accent, sky, wall;
+        public Color groundA, groundB, cracks;                 // ground noise from A to B; cracks (alpha 0 = none) are fracture lines drawn over it
+        public float groundGrain, groundGloss; public int groundSeed, craters; public Vector2 groundTiling;
+        public Color sun; public float sunPitch, sunYaw, sunPower, shadow;
+        public Color ambSky, ambSide, ambGround;
+        public Color rock, rockLight, rockDark, crystal;       // the Space kit's rock and crystal materials, repainted to belong on this ground
+        public float crystalGlow;
+        public string mark, markSub; public Color markTint;    // the wordmark painted on the floor
+        public Prop[] props;
+    }
     static readonly Depot[] Depots =
     {
-        new Depot { name = "LUNA DEPOT", floorA = Kit.Hex("#43536f"), floorB = Kit.Hex("#3e4d68"), line = Kit.Hex("#56688a"), accent = Kit.Hex("#ffc93c"), sky = Kit.Hex("#070b18"), wall = Kit.Hex("#1a2540") },
-        new Depot { name = "MARS HUB", floorA = Kit.Hex("#5a4b52"), floorB = Kit.Hex("#54464c"), line = Kit.Hex("#73606a"), accent = Kit.Hex("#ff8a3c"), sky = Kit.Hex("#160810"), wall = Kit.Hex("#2e1d26") },
-        new Depot { name = "EUROPA PORT", floorA = Kit.Hex("#3f5a66"), floorB = Kit.Hex("#3a5460"), line = Kit.Hex("#557784"), accent = Kit.Hex("#5ce1ff"), sky = Kit.Hex("#04121a"), wall = Kit.Hex("#163038") },
+        // grey regolith and craters under a high, cool sun: the lander, the garage and the landing pads
+        new Depot { name = "LUNA DEPOT", floorA = Kit.Hex("#43536f"), floorB = Kit.Hex("#3e4d68"), line = Kit.Hex("#56688a"), accent = Kit.Hex("#ffc93c"), sky = Kit.Hex("#070b18"), wall = Kit.Hex("#1a2540"),
+            groundA = Kit.Hex("#30364a"), groundB = Kit.Hex("#49506a"), groundGrain = 0.04f, groundGloss = 0.05f, groundSeed = 7, craters = 10, groundTiling = new Vector2(8, 3),
+            sun = Kit.Hex("#eef3ff"), sunPitch = 58, sunYaw = -28, sunPower = 0.9f, shadow = 0.5f,
+            ambSky = Kit.Hex("#8a9cc8") * 0.75f, ambSide = Kit.Hex("#5a6a90") * 0.6f, ambGround = Kit.Hex("#1a2238") * 0.6f,
+            rock = Kit.Hex("#474e68"), rockLight = Kit.Hex("#535a76"), rockDark = Kit.Hex("#232838"),
+            mark = "ORBIT DEPOT", markSub = "FULFILLMENT FLOOR", markTint = Color.white,
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Base/basemodule_garage", 6f, 0, 18f, 180), P("Base/structure_tall", 3f, -3.5f, 14.5f), P("Base/solarpanel", 3f, 4f, 14.8f, 20),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+                P("Base/rocks_A", 4f, -19f, 20f), P("Base/lander_B", 4f, 16f, 21f, 30),
+                P("Space/crater", 3.4f, -6f, 22.6f, 40), P("Space/craterLarge", 4.2f, 5.8f, 23.6f),   // real rims in the strip you can see, not only painted ones
+            } },
+        // rust regolith and boulders under a low, warm sun that throws long shadows: a rover, the big dish, fuel barrels
+        new Depot { name = "MARS HUB", floorA = Kit.Hex("#5a4b52"), floorB = Kit.Hex("#54464c"), line = Kit.Hex("#73606a"), accent = Kit.Hex("#ff8a3c"), sky = Kit.Hex("#160810"), wall = Kit.Hex("#2e1d26"),
+            groundA = Kit.Hex("#7a3e2a"), groundB = Kit.Hex("#a85f3a"), groundGrain = 0.03f, groundGloss = 0.05f, groundSeed = 23, craters = 0, groundTiling = new Vector2(7, 3),
+            sun = Kit.Hex("#ffdcb4"), sunPitch = 36, sunYaw = -56, sunPower = 1.15f, shadow = 0.55f,
+            ambSky = Kit.Hex("#c4a696") * 0.75f, ambSide = Kit.Hex("#8c5c4c") * 0.6f, ambGround = Kit.Hex("#3a1c16") * 0.6f,
+            rock = Kit.Hex("#9c5034"), rockLight = Kit.Hex("#b96546"), rockDark = Kit.Hex("#6e3422"),
+            mark = "MARS HUB", markSub = "RED PLANET FREIGHT", markTint = Kit.Hex("#ffcfae"),
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Space/satelliteDish_large", 5.2f, -3.6f, 15.2f, 205),   // tall enough to stand over the back wall
+                P("Space/rover", 2.6f, 2.6f, 19.4f, -35), P("Space/barrels", 2.2f, -0.9f, 18.3f, 15),
+                P("Space/rock_largeA", 4.6f, -5.6f, 22.3f, 20), P("Space/rock_largeB", 4.8f, 5.6f, 23.2f, 75),
+                P("Space/rock_largeA", 4f, 15.6f, 19.2f, 160), P("Space/rock_largeB", 4.4f, -16f, 19.6f, -50),
+                P("Space/rocks_smallA", 3f, 0.6f, 22.4f),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+            } },
+        // pale ice with fracture lines under a high, cold light: glowing cyan crystals and a domed hangar
+        new Depot { name = "EUROPA PORT", floorA = Kit.Hex("#3f5a66"), floorB = Kit.Hex("#3a5460"), line = Kit.Hex("#557784"), accent = Kit.Hex("#5ce1ff"), sky = Kit.Hex("#030d14"), wall = Kit.Hex("#163038"),
+            groundA = Kit.Hex("#7696ab"), groundB = Kit.Hex("#9cb8c6"), cracks = Kit.A(Kit.Hex("#3f6f93"), 0.55f), groundGrain = 0.022f, groundGloss = 0.12f, groundSeed = 41, craters = 0, groundTiling = new Vector2(5, 2),
+            sun = Kit.Hex("#d2e6ff"), sunPitch = 64, sunYaw = -16, sunPower = 0.85f, shadow = 0.45f,
+            ambSky = Kit.Hex("#88bbd9") * 0.75f, ambSide = Kit.Hex("#4a7f99") * 0.6f, ambGround = Kit.Hex("#10303c") * 0.6f,
+            rock = Kit.Hex("#4f7fa0"), rockLight = Kit.Hex("#cfeaf6"), rockDark = Kit.Hex("#3b6482"), crystal = Kit.Hex("#2fd8ff"), crystalGlow = 0.5f,
+            mark = "EUROPA PORT", markSub = "ICE MOON FREIGHT", markTint = Kit.Hex("#c4f1ff"),
+            props = new[]
+            {
+                P("Base/landingpad_large", 7f, -10.5f, 16f), P("Base/landingpad_large", 7f, 10.5f, 16f),
+                P("Space/hangar_roundA", 6f, -0.4f, 19f, 180),
+                P("Space/rock_crystalsLargeA", 5.4f, 5f, 15f, 30),       // crystal tips show over the back wall
+                P("Space/satelliteDish", 3.4f, -4.2f, 14.8f, 200),
+                P("Space/rock_crystalsLargeA", 4.8f, -5.6f, 22.2f, 200), P("Space/rock_crystals", 4.4f, 5.6f, 22.6f, 80),
+                P("Space/rock_crystalsLargeA", 4f, 15.4f, 19.2f, 110), P("Space/rock_crystals", 4.2f, -15.8f, 19.8f, 250),
+                P("Space/rocks_smallA", 3f, 1f, 24.4f),
+                P("Base/containers_C", 3.2f, -17.5f, 14f, 90), P("Base/containers_D", 3.2f, 17.5f, 13.5f, -90),
+            } },
     };
-    Depot D => Depots[Save.depot % Depots.Length];
+    public int DepotIndex => Save.depot % Depots.Length;   // 0 Luna, 1 Mars, 2 Europa; later depots loop these three
+    Depot D => Depots[DepotIndex];
     public string DepotName => D.name + (Save.depot >= Depots.Length ? " " + (Save.depot / Depots.Length + 1) : "");
 
     // ------------------------------------------------ state
@@ -86,11 +159,16 @@ public class Game : MonoBehaviour
     public Color HintColor = Kit.Hex("#ffc93c");
     public Vector3? ArrowTarget;
     public double IncomePerMin => Save.rate * 60;
+    // Lump rewards (offline pay, daily reward, missions, supply drop) are sized from the steadier of the two averages,
+    // so one lucky half-minute can't inflate them. The HUD readout stays on the fast one.
+    double LumpRate => Save.rateSlow > 0 ? Math.Min(Save.rate, Save.rateSlow * 1.2) : Save.rate;
+    double LumpPerMin => LumpRate * 60;
     public int PadsTotal => padDefs != null ? padDefs.Count - 1 : 1;
     public int PadsDone { get { int n = 0; if (padDefs != null) foreach (var d in padDefs) if (d.id != "newdepot" && Save.done.Contains(d.id)) n++; return n; } }
     public float ExpansionProgress => Mathf.Clamp01(PadsDone / (float)Mathf.Max(1, PadsTotal));
     public float PowerLeft, PowerCooldown;
     public bool PowerReady => Power && PowerLeft <= 0 && PowerCooldown <= 0;
+    public bool PowerFree => Save.powerUses == 0;   // the first Power Pack is on the house: no card, no video
 
     float saveT, rateT, autoBuyT;
     double earnedThisSecond;
@@ -105,6 +183,8 @@ public class Game : MonoBehaviour
     {
         I = this;
         Application.targetFrameRate = -1;
+        Mobile.Init();   // phones: native refresh rate (Android otherwise caps at 30), screen stays awake
+        Ads.Init();      // Play build: AdMob rewarded + the Remove Ads pass (no-op elsewhere)
         QualitySettings.shadowDistance = 45f; QualitySettings.shadowCascades = 1;
         QualitySettings.shadowResolution = ShadowResolution.Medium; QualitySettings.antiAliasing = 2;
 
@@ -123,6 +203,7 @@ public class Game : MonoBehaviour
         Cam = Camera.main;
         Cam.fieldOfView = 38f; Cam.nearClipPlane = 0.5f; Cam.farClipPlane = 140f;
         Cam.clearFlags = CameraClearFlags.SolidColor;
+        camBase = Cam.transform.position;
 
         sun = new GameObject("Sun").AddComponent<Light>();
         sun.type = LightType.Directional;
@@ -198,8 +279,8 @@ public class Game : MonoBehaviour
         }
         for (int i = 0; i < Save.loose && i < Dock.LooseCap; i++) Dock.Loose.AddInstant(Item.Carton);
         AddPallets(Dock.Ready, Save.ready);
-        AddPallets(Bulk.Slots, Save.bulk);
-        Rack.Stock = Mathf.Clamp(Save.rackStock, 0, Rack.Cap);
+        AddPallets(Bulk.Slots, Save.bulk, 1);   // storage can hold one over (see BulkStorage)
+        Rack.Stock = Mathf.Clamp(Save.rackStock, 0, Rack.Cap + 40);
         Orders = Mathf.Clamp(Save.orders, 0, 40);
         for (int i = 0; i < Save.chute; i++) Sort.Chute.AddInstant(Item.Parcel);
         for (int i = 0; i < Save.cart && i < Pack.Cart.Capacity; i++) Pack.Cart.AddInstant(Item.Parcel);
@@ -216,21 +297,46 @@ public class Game : MonoBehaviour
         if (Save.cashPile > 0) Out.Cash.Deposit(Save.cashPile, Out.Cash.transform.position + Vector3.up);
         if (Save.powerCd >= 0) { PowerLeft = Save.powerLeft; PowerCooldown = Save.powerCd; }
         RushLeft = Save.rushLeft;
-        if (Save.hasPos) Player.Teleport(new Vector3(Mathf.Clamp(Save.px, -14f, 14f), 0, Mathf.Clamp(Save.pz, -10f, 10f)));
+        if (Save.hasPos)
+        {
+            // A spot that was open floor when the game was saved can be inside something built since (the break corner in 1.1)
+            var at = new Vector3(Mathf.Clamp(Save.px, -14f, 14f), 0, Mathf.Clamp(Save.pz, -10f, 10f));
+            if (!NavGrid.Walkable(at)) at = NavGrid.Snap(at);
+            Player.Teleport(at);
+        }
     }
 
-    static void AddPallets(ItemStack s, List<int> loads)
+    static void AddPallets(ItemStack s, List<int> loads, int over = 0)
     {
         foreach (var n in loads)
         {
-            if (s.Full || n <= 0) continue;
+            if (s.Count >= s.Capacity + over || n <= 0) continue;
             s.AddInstant(Item.Pallet);
             s.Top.GetComponent<Payload>().Set(n);
         }
     }
 
-    void OnApplicationPause(bool p) { if (p) Persist(); }
-    void OnApplicationFocus(bool f) { if (!f) Persist(); }
+    // Play build: a call, notification shade or the home button pauses the floor
+    // (not while a rewarded video has the screen: that focus loss is the ad, not the player leaving)
+    void OnApplicationPause(bool p) { if (p) Leave(); else Return(); }
+    void OnApplicationFocus(bool f) { if (!f) Leave(); else Return(); }
+    bool away;
+    float systemPromptUntil;
+    void Leave()
+    {
+        Persist();
+        if (!Mobile.Native || Ads.Showing || Time.unscaledTime < systemPromptUntil) return;   // a rewarded video or iOS's permission prompt takes focus too: that's not leaving
+        away = true;
+        ScheduleReminders();
+        if (UI.I) UI.I.Pause();
+    }
+    void Return()
+    {
+        if (!away) return;
+        away = false;
+        Mobile.CancelNotifications();
+        OfflineEarnings();   // the app was only suspended: Awake won't run again to pay this
+    }
     void OnApplicationQuit() => Persist();
 
     public void SavePad(string id, double paid)
@@ -246,29 +352,105 @@ public class Game : MonoBehaviour
         if (Save.last <= 0 || Save.rate <= 0) return false;
         double away = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Save.last;
         if (away < 90) return false;
-        double amount = Math.Floor(Save.rate * Math.Min(away, 3 * 3600) * 0.35);
+        double amount = Math.Floor(LumpRate * Math.Min(away, 3 * 3600) * 0.35);
         if (amount < 5) return false;
+        offlineOwed += amount; offlineAway += away;
+        return true;
+    }
+
+    // Opened from Update once nothing else is up: Modal would close (and lose) a daily card or an earlier welcome-back.
+    double offlineOwed, offlineAway;
+    void ShowOffline()
+    {
+        double amount = offlineOwed, away = offlineAway;
+        offlineOwed = offlineAway = 0;
         string span = away >= 3600 ? (away / 3600).ToString("0.#") + "h" : Math.Round(away / 60) + " min";
         string body = "Your crew kept shipping for " + span + ".\nYou earned " + Kit.Money(amount) + "!";
         if (WebBridge.AdsAvailable)
-            UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true),
-                "COLLECT 2× (" + Kit.Money(amount * 2) + ")", () => WebBridge.I.ShowRewarded(ok => { AddMoney(ok ? amount * 2 : amount, true); if (ok) WebBridge.Event("ad_offline2x"); }));
-        else UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true));
-        return true;
+            UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true, true),
+                "COLLECT 2× (" + Kit.Money(amount * 2) + ")", () => Rewarded("ad_offline2x", ok => { AddMoney(ok ? amount * 2 : amount, true, true); }));
+        else UI.I.Confirm("WELCOME BACK!", body, "COLLECT", () => AddMoney(amount, true, true));
+    }
+
+    // ======================================================================
+    // Daily reward: a 7-day streak that pays minutes of current income (day 7 adds a 5-minute Power Pack).
+    // Missing a day starts the streak over; after day 7 it starts again at day 1.
+    static readonly int[] DailyMinutes = { 3, 4, 5, 6, 8, 10, 15 };
+    const float DailyPowerSecs = 300f;
+    int dailyShownOn;   // the day the card last opened, so an app left in memory overnight still offers the next one
+    static int Today => (int)(DateTime.Now.Date - new DateTime(2000, 1, 1)).TotalDays;
+    bool DailyForced => Dev && Application.absoluteURL.Contains("daily=1");   // local dev builds: preview the card
+    // One new thing at a time: the daily card and the DAILY hub wait for the first quest.
+    // Anyone who already had them (a claimed reward, dealt missions, another depot) keeps them.
+    bool DailyUnlocked => Save.tut >= (int)TutStep.Done && (Save.quest >= 1 || Save.dailyDay > 0 || Save.mDay > 0 || Save.opened > 0 || Save.depot > 0);
+    float dailyQuietT;   // unscaled seconds the card holds back so it never lands on top of a quest banner
+    public bool DailyReady => DailyForced || DailyUnlocked && dailyQuietT <= 0 && Today > Save.dailyDay;
+    int DailySlot => SlotOn(Today);
+    // the streak slot a claim on that day would get: the next one if the last claim was the day before, else day 1
+    int SlotOn(int day) => Save.dailyDay > 0 && (day - Save.dailyDay == 1 || day - Save.dailyDay == 2 && Save.streakSaved == day) ? (Save.dailyStreak + 1) % 7 : 0;
+
+    double DailyAmount(int slot) => Math.Round(Math.Max(60 * DepotMult * (slot + 1), LumpPerMin * DailyMinutes[slot]));
+
+    void OpenDaily()
+    {
+        int slot = DailySlot;
+        var amounts = new double[7];
+        for (int i = 0; i < 7; i++) amounts[i] = DailyAmount(i);
+        UI.I.OpenDaily(slot, amounts, "+ " + Mathf.RoundToInt(DailyPowerSecs / 60) + " MIN POWER PACK (2× PAY)", WebBridge.AdsAvailable, doubled =>
+        {
+            if (doubled) Rewarded("ad_daily2x", ok => ClaimDaily(slot, amounts[slot] * (ok ? 2 : 1)));
+            else ClaimDaily(slot, amounts[slot]);
+        });
+    }
+
+    // amount: what the card showed (the income rate it came from can drop while the card or a video is up)
+    void ClaimDaily(int slot, double amount)
+    {
+        bool first = Save.dailyDay == 0;
+        Save.dailyDay = Today; Save.dailyStreak = slot;
+        AddMoney(amount, true, true);
+        if (slot == 6) PowerLeft = Mathf.Max(PowerLeft, DailyPowerSecs);
+        Sfx.I.Claim();
+        UI.I.Celebrate("DAY " + (slot + 1) + " REWARD", "+" + Kit.Money(amount), slot == 6 ? "Streak complete! Power Pack for 5 minutes" : "Come back tomorrow for day " + (slot + 2), Kit.Hex("#FFC93C"));
+        WebBridge.Event("daily_" + (slot + 1));
+        Persist();
+        if (slot == 2) AskForReview();
+        if (first)   // asked once, right after the first reward, so the reminders make sense
+        {
+            systemPromptUntil = Time.unscaledTime + 3f;
+            Mobile.RequestNotifications();
+        }
+    }
+
+    // Local reminders: the crew's offline earnings hit their 3-hour cap, and the next daily reward.
+    void ScheduleReminders()
+    {
+        Mobile.CancelNotifications();
+        if (Save.tut < (int)TutStep.Done) return;
+        if (Save.rate > 0) Mobile.Notify("dock", "The outbound dock is full!", "Your crew at " + DepotName + " shipped for 3 hours while you were away. Come collect the cash.", 3 * 3600);
+        NotifyComeback();
+        if (!DailyUnlocked) return;   // no "reward is ready" for a card that can't open yet
+        var now = DateTime.Now;
+        var at = now.Date.AddDays(Today > Save.dailyDay ? 0 : 1).AddHours(10);   // 10am on the day the next reward unlocks
+        if (at < now.AddMinutes(30)) at = now.Date.AddHours(19) > now.AddMinutes(30) ? now.Date.AddHours(19) : now.Date.AddDays(1).AddHours(10);
+        int next = SlotOn(Today + (at.Date - now.Date).Days);
+        Mobile.Notify("daily", "Day " + (next + 1) + " reward is ready", next == 6 ? "Claim the big one: cash plus a 5-minute Power Pack." : "Clock in and keep your ORBIT DEPOT streak going.", (int)(at - now).TotalSeconds);
     }
 
     // ======================================================================
     // Economy
-    public void AddMoney(double v, bool earned)
+    // lumpSum (offline pay, daily reward): counted as earned, but left out of the income rate that sizes the next payouts
+    public void AddMoney(double v, bool earned, bool lumpSum = false)
     {
         Save.money = Math.Max(0, Save.money + v);
-        if (earned && v > 0) { Save.lifetime += v; Save.pEarned += v; earnedThisSecond += v; UI.I.PunchMoney(); }
+        if (earned && v > 0) { Save.lifetime += v; Save.pEarned += v; if (!lumpSum) { earnedThisSecond += v; Progress(MissionType.Earn, v); } UI.I.PunchMoney(); }
         dirty = true;
     }
 
     public void Shipped(int boxes, double pay)
     {
         Save.pShipped += boxes;
+        Progress(MissionType.Ship, boxes);
         WebBridge.Event("ship_bin", boxes);
         dirty = true;
     }
@@ -294,12 +476,16 @@ public class Game : MonoBehaviour
     {
         if (!PowerReady) return;
         if (!WebBridge.AdsAvailable) { GrantPower(60f, 240f); return; }
-        WebBridge.I.ShowRewarded(ok => { if (ok) { GrantPower(75f, 180f); WebBridge.Event("ad_power"); } });
+        if (PowerFree) { WebBridge.Event("power_free"); GrantPower(75f, 180f); return; }   // same boost a video gives, straight away
+        void Watch() => Rewarded("ad_power", ok => { if (ok) GrantPower(75f, 180f); });
+        if (WebBridge.AdFree) { Watch(); return; }
+        UI.I.Confirm("POWER PACK", "2× packing and 2× pay for 75 seconds.", "NO THANKS", null, "POWER UP", Watch);   // a video only ever follows a tap
     }
 
     void GrantPower(float secs, float cooldown)
     {
         PowerLeft = secs; PowerCooldown = cooldown;
+        Save.powerUses++; dirty = true;
         Sfx.I.LevelUp();
         Burst(Power.transform.position, Kit.Hex("#ff5c9a"));
         UI.I.FloatText(Player.transform.position + Vector3.up * 2.6f, "POWER PACK!  2× PACKING · 2× PAY", Kit.Hex("#ff8ac0"), 54);
@@ -376,9 +562,11 @@ public class Game : MonoBehaviour
         var d = D;
         Cam.backgroundColor = d.sky;
         RenderSettings.ambientMode = UnityEngine.Rendering.AmbientMode.Trilight;
-        RenderSettings.ambientSkyColor = Kit.Hex("#8a9cc8") * 0.75f;
-        RenderSettings.ambientEquatorColor = Kit.Hex("#5a6a90") * 0.6f;
-        RenderSettings.ambientGroundColor = Kit.Hex("#1a2238") * 0.6f;
+        RenderSettings.ambientSkyColor = d.ambSky;
+        RenderSettings.ambientEquatorColor = d.ambSide;
+        RenderSettings.ambientGroundColor = d.ambGround;
+        sun.transform.rotation = Quaternion.Euler(d.sunPitch, d.sunYaw, 0);   // a lower sun = longer shadows
+        sun.color = d.sun; sun.intensity = d.sunPower; sun.shadowStrength = d.shadow;
         RenderSettings.fog = true; RenderSettings.fogMode = FogMode.Linear; RenderSettings.fogColor = d.sky;
         RenderSettings.fogStartDistance = 40f; RenderSettings.fogEndDistance = 95f;
 
@@ -397,11 +585,12 @@ public class Game : MonoBehaviour
         double m = DepotMult;
         padDefs = new List<PadDef>
         {
-            new PadDef { id = "power", cost = 30, pos = new Vector3(-5.2f, 0, -6.0f), label = "POWER PACK", desc = "Stand on it: 2x packing and 2x pay for a minute", build = BuildPower },
-            new PadDef { id = "pally", cost = 60, pos = new Vector3(-7.2f, 0, 3.0f), label = "HIRE PALLY", desc = "Pallet jack bot: moves pallets from 01 to 02", build = () => Hire(Worker.Job.Pally, true) },
+            // the first two builds are crew you can watch working the belt; ids never change (saves list them in Save.done)
+            new PadDef { id = "packer", cost = 30, pos = new Vector3(9.5f, 0, -4.1f), label = "HIRE PACKER", desc = "KAI works the packing table nonstop", build = () => Hire(Worker.Job.Packer, true) },
+            new PadDef { id = "picker", cost = 60, pos = new Vector3(1.8f, 0, 1.4f), label = "HIRE PICKER", desc = "JUNE picks orders and feeds the infeed", build = () => Hire(Worker.Job.Picker, true) },
             new PadDef { id = "upgrades", cost = 90, pos = new Vector3(-0.8f, 0, -8.4f), label = "UPGRADES", desc = "Speed, capacity, profit and crew upgrades", build = BuildTerminal },
-            new PadDef { id = "packer", cost = 140, pos = new Vector3(9.5f, 0, -4.1f), label = "HIRE PACKER", desc = "KAI works the packing table nonstop", build = () => Hire(Worker.Job.Packer, true) },
-            new PadDef { id = "picker", cost = 220, pos = new Vector3(1.8f, 0, 1.4f), label = "HIRE PICKER", desc = "JUNE picks orders and feeds the infeed", build = () => Hire(Worker.Job.Picker, true) },
+            new PadDef { id = "power", cost = 140, pos = new Vector3(-5.2f, 0, -6.0f), label = "POWER PACK", desc = "Stand on it: 2x packing and 2x pay for a minute", build = BuildPower },
+            new PadDef { id = "pally", cost = 220, pos = new Vector3(-7.2f, 0, 3.0f), label = "HIRE PALLY", desc = "Pallet jack bot: moves pallets from 01 to 02", build = () => Hire(Worker.Job.Pally, true) },
             new PadDef { id = "restock", cost = 320, pos = new Vector3(-7.4f, 0, -2.4f), label = "HIRE RESTOCKER", desc = "RIO keeps the pick rack full", build = () => Hire(Worker.Job.Restocker, true) },
             new PadDef { id = "rack2", cost = 450, pos = new Vector3(2.6f, 0, 6.0f), label = "TALLER RACK", desc = "48 pick slots instead of 32", build = BuildRackLevel },
             new PadDef { id = "sorter", cost = 600, pos = new Vector3(14.0f, 0, -4.4f), label = "HIRE SORTER", desc = "NOVA runs parcels from the cart to the sorter", build = () => Hire(Worker.Job.Sorter, true) },
@@ -416,20 +605,23 @@ public class Game : MonoBehaviour
         foreach (var pd in padDefs) if (Save.done.Contains(pd.id) && pd.id != "newdepot") pd.build();
         restoring = false;
         RefreshPads();
+        BuildDressing();   // GameDressing.cs: runs once the shell, stations and restored pads exist (first load and every new depot)
     }
 
     // ---------------------------------------------------------------- shell: deck, back wall with two dock doors, starfield
     void BuildShell(Depot d)
     {
-        var floor = Box(world, new Vector3(0, -0.1f, 0), new Vector3(30f, 0.2f, 22f), null);
+        // none of this ever moves: it lives under one static root so its ~90 boxes draw as one batch per material
+        var shell = new GameObject("Shell").transform; shell.SetParent(world, false);
+        var floor = Box(shell, new Vector3(0, -0.1f, 0), new Vector3(30f, 0.2f, 22f), null);
         var fm = new Material(Shader.Find("Standard")) { mainTexture = Kit.Tiles(64, d.floorA, d.floorB, d.line) };
         fm.mainTextureScale = new Vector2(30f / 2f, 22f / 2f); fm.SetFloat("_Glossiness", 0.35f);
         floor.GetComponent<MeshRenderer>().sharedMaterial = fm;
         // deck edge
         var edge = M(ref trimMat, Kit.Hex("#2a3554"));
-        Box(world, new Vector3(0, -0.35f, -11.1f), new Vector3(30.4f, 0.5f, 0.2f), edge);
-        Box(world, new Vector3(-15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
-        Box(world, new Vector3(15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
+        Box(shell, new Vector3(0, -0.35f, -11.1f), new Vector3(30.4f, 0.5f, 0.2f), edge);
+        Box(shell, new Vector3(-15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
+        Box(shell, new Vector3(15.1f, -0.35f, 0), new Vector3(0.2f, 0.5f, 22.4f), edge);
 
         // back wall: dark panels, posts, a light strip, two dock openings
         var wm = new Material(Shader.Find("Standard")) { color = d.wall }; wm.SetFloat("_Glossiness", 0.2f);
@@ -439,20 +631,21 @@ public class Game : MonoBehaviour
         for (float x = -15f; x < 15f; x += 0.5f)
         {
             bool inGap = false; foreach (var g in gaps) if (Mathf.Abs(x + 0.25f - g) < 2.2f) inGap = true;
-            if (!inGap) Box(world, new Vector3(x + 0.25f, 2.1f, 11.25f), new Vector3(0.5f, 4.2f, 0.3f), wm);
+            if (!inGap) Box(shell, new Vector3(x + 0.25f, 2.1f, 11.25f), new Vector3(0.5f, 4.2f, 0.3f), wm);
         }
-        foreach (var g in gaps) Box(world, new Vector3(g, 3.75f, 11.25f), new Vector3(4.4f, 0.9f, 0.3f), wm);   // lintel over each dock
-        for (float x = -15f; x <= 15f; x += 3f) Box(world, new Vector3(x, 2.1f, 11.05f), new Vector3(0.22f, 4.2f, 0.22f), post);
-        Box(world, new Vector3(0, 4.25f, 11.05f), new Vector3(30.2f, 0.18f, 0.3f), post);
-        for (int i = 0; i < 4; i++) Box(world, new Vector3(-7.5f + i * 5f, 3.3f, 11.07f), new Vector3(2.6f, 0.12f, 0.05f), strip);
+        foreach (var g in gaps) Box(shell, new Vector3(g, 3.75f, 11.25f), new Vector3(4.4f, 0.9f, 0.3f), wm);   // lintel over each dock
+        for (float x = -15f; x <= 15f; x += 3f) Box(shell, new Vector3(x, 2.1f, 11.05f), new Vector3(0.22f, 4.2f, 0.22f), post);
+        Box(shell, new Vector3(0, 4.25f, 11.05f), new Vector3(30.2f, 0.18f, 0.3f), post);
+        for (int i = 0; i < 4; i++) Box(shell, new Vector3(-7.5f + i * 5f, 3.3f, 11.07f), new Vector3(2.6f, 0.12f, 0.05f), strip);
         // side rails
         for (float z = -10.5f; z <= 10.5f; z += 2f)
         {
-            Box(world, new Vector3(-15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
-            Box(world, new Vector3(15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
+            Box(shell, new Vector3(-15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
+            Box(shell, new Vector3(15f, 0.5f, z), new Vector3(0.12f, 1f, 0.12f), post);
         }
-        Box(world, new Vector3(-15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
-        Box(world, new Vector3(15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        Box(shell, new Vector3(-15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        Box(shell, new Vector3(15f, 1f, 0), new Vector3(0.1f, 0.08f, 21.5f), post);
+        MakeStatic(shell);
 
         // physics: floor + perimeter
         Collide(new Vector3(0, -0.5f, 0), new Vector3(60, 1, 60));
@@ -461,37 +654,130 @@ public class Game : MonoBehaviour
         Collide(new Vector3(0, 1, -11.3f), new Vector3(32, 3, 0.5f));
         Collide(new Vector3(0, 1, 11.3f), new Vector3(32, 3, 0.5f));
 
-        // outside: landing pads, the void with stars
-        var ground = Box(world, new Vector3(0, -0.6f, 24f), new Vector3(70f, 0.2f, 26f), null);
-        var gm = new Material(Shader.Find("Standard")) { mainTexture = Kit.Noise(256, Kit.Hex("#30364a"), Kit.Hex("#49506a"), 0.04f, 7, 10) };
-        gm.mainTextureScale = new Vector2(8, 3); gm.SetFloat("_Glossiness", 0.05f);
-        ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
-        Fit("Base/landingpad_large", 7f, world, new Vector3(-10.5f, -0.5f, 16f));
-        Fit("Base/landingpad_large", 7f, world, new Vector3(10.5f, -0.5f, 16f));
-        Fit("Base/basemodule_garage", 6f, world, new Vector3(0, -0.5f, 18f), 180);
-        Fit("Base/structure_tall", 3f, world, new Vector3(-3.5f, -0.5f, 14.5f));
-        Fit("Base/solarpanel", 3f, world, new Vector3(4f, -0.5f, 14.8f), 20);
-        Fit("Base/containers_C", 3.2f, world, new Vector3(-17.5f, -0.5f, 14f), 90);
-        Fit("Base/containers_D", 3.2f, world, new Vector3(17.5f, -0.5f, 13.5f), -90);
-        Fit("Base/rocks_A", 4f, world, new Vector3(-19f, -0.5f, 20f));
-        Fit("Base/lander_B", 4f, world, new Vector3(16f, -0.5f, 21f), 30);
+        BuildExterior(d);
+
+        // the void with stars (one shared material; they sit above anything the play camera frames)
         var stars = new GameObject("stars").transform; stars.SetParent(world, false);
         var rng = new System.Random(11);
         var starMat = new Material(Kit.UnlitAlpha) { mainTexture = Kit.Glow, color = Color.white };
         for (int i = 0; i < 90; i++)
         {
-            var q = Kit.FloorQuad("star", Kit.Glow, Color.white, 0.25f + (float)rng.NextDouble() * 0.5f, stars, new Vector3(-45 + (float)rng.NextDouble() * 90, 12f + (float)rng.NextDouble() * 22f, 40f + (float)rng.NextDouble() * 10f), 0);
-            q.transform.localRotation = Quaternion.Euler(0, 0, 0);
-            q.sharedMaterial = starMat;
+            float size = 0.25f + (float)rng.NextDouble() * 0.5f;
+            var q = Kit.MeshObj("star", Kit.Quad, starMat, stars);
+            q.transform.localPosition = new Vector3(-45 + (float)rng.NextDouble() * 90, 12f + (float)rng.NextDouble() * 22f, 40f + (float)rng.NextDouble() * 10f);
+            q.transform.localScale = Vector3.one * size;
+            var mr = q.GetComponent<MeshRenderer>(); mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off; mr.receiveShadows = false;
         }
+        MakeStatic(stars);
+    }
+
+    // ---------------------------------------------------------------- outside the back wall: the ground and the props that say which world this is
+    // The play camera only ever frames the strip z 12..26 behind the wall (and whatever is tall enough to show over it),
+    // so that is where the depot's look is spent. Nothing here has a collider and nothing is inside the nav grid.
+    static Texture2D[] groundTex;   // one per theme, made once: a depot you come back to (they loop) reuses it
+    void BuildExterior(Depot d)
+    {
+        int di = DepotIndex;
+        var ext = new GameObject("Exterior").transform; ext.SetParent(world, false);
+        groundTex ??= new Texture2D[Depots.Length];
+        if (!groundTex[di])
+        {
+            groundTex[di] = Kit.Noise(256, d.groundA, d.groundB, d.groundGrain, d.groundSeed, d.craters);
+            if (d.cracks.a > 0) Cracks(groundTex[di], d.cracks, 7, d.groundSeed + 3);
+        }
+        var ground = Box(ext, new Vector3(0, -0.6f, 24f), new Vector3(70f, 0.2f, 26f), null);
+        var gm = new Material(Shader.Find("Standard")) { mainTexture = groundTex[di] };
+        gm.mainTextureScale = d.groundTiling; gm.SetFloat("_Glossiness", d.groundGloss);
+        ground.GetComponent<MeshRenderer>().sharedMaterial = gm;
+        foreach (var p in d.props)
+        {
+            var go = Fit(p.model, p.size, ext, new Vector3(p.x, -0.5f, p.z), p.yaw);
+            if (p.model.StartsWith("Space/")) Repaint(go, di, d);
+        }
+        MakeStatic(ext);
+    }
+
+    // The Space kit's rocks, craters and crystals come in one rust orange. Each theme repaints them into its own small set of
+    // materials, made once and shared by every prop that uses them (never a copy per renderer).
+    static Material[] rockMats;
+    void Repaint(GameObject go, int di, Depot d)
+    {
+        rockMats ??= new Material[Depots.Length * 4];
+        foreach (var r in go.GetComponentsInChildren<Renderer>())
+        {
+            var mats = r.sharedMaterials; bool changed = false;
+            for (int i = 0; i < mats.Length; i++)
+            {
+                var m = mats[i]; if (!m) continue;
+                string n = m.name;
+                int kind = n.StartsWith("rockTrack") ? 1 : n.StartsWith("rockDark") ? 2 : n.StartsWith("rock") ? 0 : n.StartsWith("crystal") ? 3 : -1;
+                if (kind < 0) continue;
+                Color c = kind == 0 ? d.rock : kind == 1 ? d.rockLight : kind == 2 ? d.rockDark : d.crystal;
+                if (c.a <= 0) continue;   // this theme keeps the kit's own colour
+                var tm = rockMats[di * 4 + kind];
+                if (!tm)
+                {
+                    tm = new Material(m) { color = c };
+                    if (kind == 3 && d.crystalGlow > 0) { tm.EnableKeyword("_EMISSION"); tm.SetColor("_EmissionColor", c * d.crystalGlow); }
+                    rockMats[di * 4 + kind] = tm;
+                }
+                mats[i] = tm; changed = true;
+            }
+            if (changed) r.sharedMaterials = mats;
+        }
+    }
+
+    // Fracture lines for ice: a few long, wandering dark strokes drawn into a ground texture. They wrap, so the tiling shows no seam.
+    static void Cracks(Texture2D t, Color c, int count, int seed)
+    {
+        int n = t.width;
+        var px = t.GetPixels();
+        var rng = new System.Random(seed);
+        for (int i = 0; i < count; i++)
+        {
+            float x = (float)rng.NextDouble() * n, y = (float)rng.NextDouble() * n, a = (float)rng.NextDouble() * Mathf.PI * 2f;
+            float w = 1.2f + (float)rng.NextDouble() * 1.6f;
+            int steps = n + rng.Next(n), r = Mathf.CeilToInt(w);
+            for (int s = 0; s < steps; s++)
+            {
+                a += ((float)rng.NextDouble() - 0.5f) * 0.14f;
+                x += Mathf.Cos(a); y += Mathf.Sin(a);
+                for (int dy = -r; dy <= r; dy++) for (int dx = -r; dx <= r; dx++)
+                {
+                    float dist = Mathf.Sqrt(dx * dx + dy * dy);
+                    if (dist > w) continue;
+                    int ix = (((int)x + dx) % n + n) % n, iy = (((int)y + dy) % n + n) % n;
+                    px[iy * n + ix] = Color.Lerp(px[iy * n + ix], c, c.a * 0.5f * (1f - dist / w));
+                }
+            }
+        }
+        for (int i = 0; i < px.Length; i++) px[i].a = 1f;
+        t.SetPixels(px); t.Apply(true);
+    }
+
+    // Dressing that never moves: flagged static and combined, so everything under `root` that shares a material goes out in one draw call.
+    // Only meshes Unity can read at runtime can be combined (the cube and quad primitives). The kit FBXs are imported without
+    // Read/Write, so those props are flagged and share materials but still draw one by one until that import setting is ticked.
+    static readonly List<GameObject> batchList = new List<GameObject>();
+    static void MakeStatic(Transform root)
+    {
+        batchList.Clear();
+        foreach (var t in root.GetComponentsInChildren<Transform>(true))
+        {
+            t.gameObject.isStatic = true;
+            var mf = t.GetComponent<MeshFilter>();
+            if (mf && mf.sharedMesh && mf.sharedMesh.isReadable) batchList.Add(t.gameObject);
+        }
+        if (batchList.Count > 1) StaticBatchingUtility.Combine(batchList.ToArray(), root.gameObject);
+        batchList.Clear();
     }
 
     // ---------------------------------------------------------------- painted floor: lanes, logo
     void BuildFloorPaint(Depot d)
     {
         var faint = new Color(1, 1, 1, 0.13f);
-        FloorText.Make(world, new Vector3(-1.2f, 0, -4.9f), "ORBIT DEPOT", 150, new Color(1, 1, 1, 0.16f), 0, 2400);
-        FloorText.Make(world, new Vector3(-1.2f, 0, -6.1f), "FULFILLMENT FLOOR", 64, new Color(1, 1, 1, 0.12f), 0, 2400);
+        FloorText.Make(world, new Vector3(-1.2f, 0, -4.9f), d.mark, 150, Kit.A(d.markTint, 0.16f), 0, 2400);
+        FloorText.Make(world, new Vector3(-1.2f, 0, -6.1f), d.markSub, 64, Kit.A(d.markTint, 0.12f), 0, 2400);
         // lanes
         Dashes(new Vector3(-6.5f, 0, -10.4f), new Vector3(-6.5f, 0, 10.2f), Color.white);
         Dashes(new Vector3(1.9f, 0, 2.2f), new Vector3(1.9f, 0, 10.2f), Color.white);
@@ -782,10 +1068,11 @@ public class Game : MonoBehaviour
         Workers.Add(w);
         if (job == Worker.Job.DockCrew) Dock.Crew = w.transform;
         if (job == Worker.Job.Packer) w.transform.rotation = Quaternion.Euler(0, 180, 0);
-        if (announce && !restoring) StartCoroutine(PopIn(w.transform));
+        if (announce && !restoring) { StartCoroutine(PopIn(w.transform)); Fx.Confetti(home); Haptic.Heavy(); }
     }
 
-    public bool HasJob(Worker.Job j) => Workers.Exists(w => w && w.Kind == j);
+    // asked every frame by the guidance arrow: a plain loop, no closure
+    public bool HasJob(Worker.Job j) { foreach (var w in Workers) if (w && w.Kind == j) return true; return false; }
 
     // ---------------------------------------------------------------- pads
     void RefreshPads()
@@ -802,6 +1089,8 @@ public class Game : MonoBehaviour
             go.transform.localPosition = d.pos;
             var pad = go.AddComponent<Pad>();
             pad.Id = d.id; pad.Cost = d.cost; pad.Paid = PadPaid(d.id); pad.Label = d.label;
+            // an old save that paid more than today's price: hand the difference back and leave $1 to finish on (never a negative tag)
+            if (pad.Paid >= pad.Cost) { AddMoney(pad.Paid - (pad.Cost - 1), false); pad.Paid = pad.Cost - 1; SavePad(d.id, pad.Paid); }
             var dd = d; pad.OnDone = dd.build;
             pad.Zone = Zone.Make(go.transform, Vector3.zero, 0.95f, D.accent, "padzone");
             FloorText.Make(go.transform, new Vector3(0, 0, 0), "+", 90, Kit.A(D.accent, 0.5f), 0, 200);
@@ -824,12 +1113,25 @@ public class Game : MonoBehaviour
         Destroy(pad.gameObject);
         Sfx.I.Unlock();
         Burst(pos, D.accent);
+        Fx.Confetti(pos); Fx.Dust(pos);
+        int crew = Workers.Count;
         pad.OnDone?.Invoke();
+        RefreshDressing();   // GameDressing.cs: the set of built pads just changed
         var def = padDefs.Find(x => x.id == pad.Id);
-        if (pad.Id != "newdepot") UI.I.Celebrate(pad.Id.StartsWith("p") || pad.Label.StartsWith("HIRE") ? "NEW CREW" : "UNLOCKED", pad.Label.Replace("HIRE ", "") + (pad.Label.StartsWith("HIRE") ? " HIRED" : ""), def.desc ?? "", D.accent);
-        WebBridge.Vibrate(40);
+        bool hire = pad.Label.StartsWith("HIRE");   // not the id: "power" starts with p too
+        var recruit = Workers.Count > crew ? Workers[Workers.Count - 1] : null;
+        string sub = def.desc ?? "";
+        if (hire && recruit) { var bio = Crew.Bio(recruit.Kind); if (!string.IsNullOrEmpty(bio)) sub = bio; }   // who just joined, not what the pad does
+        if (pad.Id != "newdepot") UI.I.Celebrate(hire ? "NEW CREW" : "UNLOCKED", pad.Label.Replace("HIRE ", "") + (hire ? " HIRED" : ""), sub, D.accent);
+        // what was just built may be at the edge of the screen or off it: the camera glances over (Glance decides whether it needs to)
+        if (recruit) Glance(recruit.transform.position);
+        else if (pad.Id == "upgrades") Glance(new Vector3(-0.8f, 0, -9.6f));
+        else if (pad.Id == "power" && Power) Glance(Power.transform.position);
+        else if (pad.Id == "rack2" && rackRoot) Glance(rackRoot.position);
+        Haptic.Heavy();
         Tutorial(TutStep.Buy);
         NavGrid.MarkDirty();
+        Progress(MissionType.Buy);
         WebBridge.Event("unlock_" + pad.Id, (int)Math.Min(int.MaxValue, pad.Cost));
         RefreshPads();
         Persist();
@@ -845,24 +1147,46 @@ public class Game : MonoBehaviour
     IEnumerator NextDepotSeq()
     {
         launching = true;
+        var next = Depots[(Save.depot + 1) % Depots.Length];
         WebBridge.Event("new_depot", Save.depot + 1);
-        UI.I.FloatText(Player.transform.position + Vector3.up * 3f, "OPENING " + Depots[(Save.depot + 1) % Depots.Length].name + "!", Color.white, 60);
+        UI.I.FloatText(Player.transform.position + Vector3.up * 3f, "OPENING " + next.name + "!", Color.white, 60);
         Sfx.I.Whoosh();
+        // lift off; over the last half second the screen fades to the next depot's sky, so the rebuild happens behind it instead of as a cut
+        const float rise = 1.6f, fadeOut = 0.5f;
+        fadeColor = next.sky; fadeRising = true;
         float t = 0;
-        while (t < 1.6f) { t += Time.deltaTime; Cam.transform.position += Vector3.up * Time.deltaTime * 14f; yield return null; }
-        Save.depot++; Save.opened++;
-        Save.money = 0; Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
-        Save.lvSpeed = Save.lvCap = Save.lvProfit = Save.lvStaff = 0;
-        Save.quest = 0; Save.pShipped = 0; Save.pEarned = 0;
-        Save.ready.Clear(); Save.bulk.Clear(); Save.bins.Clear(); Save.hands.Clear();
-        Save.loose = Save.rackStock = Save.orders = Save.chute = Save.cart = Save.infeed = Save.outfeed = 0; Save.cashPile = 0;
-        launching = false;
-        Pack.Clear();
-        BuildWorld();
-        hadSave = false; RestoreState(); hadSave = true;
-        Persist();
+        while (t < rise)
+        {
+            t += Time.deltaTime;
+            Cam.transform.position += Vector3.up * Time.deltaTime * 14f;
+            fadeA = Mathf.InverseLerp(rise - fadeOut, rise, t);
+            yield return null;   // the last pass leaves the screen fully covered for a frame before the rebuild
+        }
+        try
+        {
+            Save.depot++; Save.opened++;
+            Save.money = 0; Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
+            Save.lvSpeed = Save.lvCap = Save.lvProfit = Save.lvStaff = 0;
+            Save.quest = 0; Save.pShipped = 0; Save.pEarned = 0;
+            Save.rate = Save.rateSlow = 0; earnedThisSecond = 0; rateT = 0;   // income starts from nothing here: a break right now can't pay at the old depot's rate
+            Save.ready.Clear(); Save.bulk.Clear(); Save.bins.Clear(); Save.hands.Clear();
+            Save.loose = Save.rackStock = Save.orders = Save.chute = Save.cart = Save.infeed = Save.outfeed = 0; Save.cashPile = 0;
+            launching = false;
+            Pack.Clear();
+            BuildWorld();
+            hadSave = false; RestoreState(); hadSave = true;
+            Persist();
+        }
+        finally
+        {
+            // whatever happened in there, the cover comes off: two frames held (the rebuild is a long one), then LateUpdate fades it out
+            launching = false; fadeA = 1f; fadeRising = false; fadeHold = 2;
+            camSnap = true; camKick = 0; lookT = -1f;   // the camera starts just above its place in the new depot rather than swooping down from the launch
+        }
         Sfx.I.Unlock();
+        Haptic.Heavy();
         UI.I.Celebrate("NEW DEPOT", D.name, "Every box ships for 4x more here", D.accent);
+        AskForReview();
     }
 
     // ======================================================================
@@ -870,6 +1194,7 @@ public class Game : MonoBehaviour
     struct Quest { public string text; public Func<double> value; public double goal; public double reward; }
     List<Quest> quests;
     public string QuestText; public float QuestProgress; public bool QuestVisible;
+    int questTextFor = -1;   // QuestText is rebuilt when the quest or the depot changes, not every frame
 
     List<Quest> Quests() => quests ??= new List<Quest>
     {
@@ -890,15 +1215,21 @@ public class Game : MonoBehaviour
         bool money = cur.text.StartsWith("Earn");
         double goal = cur.goal * (money ? DepotMult : 1);
         double v = cur.value();
+        double reward = cur.reward * DepotMult;
         QuestVisible = true;
-        QuestText = string.Format(cur.text, money ? Kit.Money(goal) : goal.ToString());
+        int key = Save.depot * 100 + Save.quest;
+        if (questTextFor != key) { questTextFor = key; QuestText = string.Format(cur.text, money ? Kit.Money(goal) : goal.ToString()) + " · " + Kit.Money(reward); }   // the reward is on the card before it is earned
         QuestProgress = (float)Math.Min(1, v / goal);
         if (v >= goal)
         {
-            double reward = cur.reward * DepotMult;
             Save.quest++;
-            Out.Cash.Deposit(reward, Player.transform.position + Vector3.up * 3f);
-            Sfx.I.LevelUp();
+            // straight into the wallet (the cash pile is often off-screen), as a lump sum so it can't spike the income readout
+            AddMoney(reward, true, true);
+            Sfx.I.QuestDone();
+            var at = Player.transform.position;
+            Fx.Confetti(at); Fx.Coins(at);
+            Haptic.Heavy();
+            dailyQuietT = Mathf.Max(dailyQuietT, 4f);
             UI.I.Celebrate("QUEST COMPLETE", "+" + Kit.Money(reward), cur.text.Replace("{0}", "").Trim(), Kit.Hex("#FFC93C"));
             UI.I.PunchQuest();
             WebBridge.Event("quest_" + Save.quest);
@@ -936,12 +1267,25 @@ public class Game : MonoBehaviour
         dirty = true;
         WebBridge.Event("tut_" + s.ToString().ToLower());
         if (Save.tut == (int)TutStep.Buy) RefreshPads();
-        if (Save.tut == (int)TutStep.Done) { UI.I.Celebrate("TRAINING COMPLETE", "YOU RUN THIS FLOOR", "Hire a crew and keep expanding", Kit.Hex("#6dff9a")); Persist(); }
+        if (Save.tut == (int)TutStep.Done)
+        {
+            UI.I.Celebrate("TRAINING COMPLETE", "YOU RUN THIS FLOOR", "Hire a crew and keep expanding", Kit.Hex("#6dff9a"));
+            dailyQuietT = Mathf.Max(dailyQuietT, 6f);   // two banners are queued (the build, then this): the daily card waits its turn
+            Persist();
+        }
     }
 
     static readonly Color cDock = Kit.Hex("#ffc93c"), cBulk = Kit.Hex("#3cc7ff"), cRack = Kit.Hex("#c792ff"), cBack = Kit.Hex("#9da8ff"),
         cDrop = Kit.Hex("#7fd4ff"), cPack = Kit.Hex("#ffe066"), cCart = Kit.Hex("#ffb35c"), cSort = Kit.Hex("#ff7ab8"), cOut = Kit.Hex("#6dff9a");
     void Code(string code, Color c) { HintCode = code; HintColor = c; }
+
+    // Hints use plain words for what is on screen: boxes, blue boxes (totes), the stack (a pallet), the shelf (the rack), the bin, the truck.
+    const string hMove = "Drag anywhere to walk", hDock = "Grab a big stack of boxes", hDockWait = "Wait! ELI is stacking boxes",
+        hStore = "Put the stack in storage", hCartons = "Take boxes off the stack", hRestock = "Fill the shelf from the back",
+        hPick = "Grab blue boxes from the shelf", hDrop = "Put the blue boxes on the belt", hPack = "Stand at the table to pack",
+        hCart = "Take the boxes from the cart", hSort = "Give the boxes to the robot arm", hLift = "Grab the big bin of boxes",
+        hShip = "Take the bin to the truck", hCash = "Grab your money!", hBuild = "Stand on the + to build",
+        hSaveUp = "Ship more boxes to build this", hEmpty = "The shelf is empty! Fill it up", hPower = "Ship bins now: 2× pay";
 
     void UpdateGuidance()
     {
@@ -950,33 +1294,93 @@ public class Game : MonoBehaviour
         var top = Player.Stack.Empty ? (Item?)null : Player.Stack.TopType;
         switch (step)
         {
-            case TutStep.Move: Hint = "Drag anywhere to move"; break;
-            case TutStep.TakePallet: Code("01", cDock); Hint = Dock.Ready.Count > 0 ? "Grab a pallet at the inbound dock" : "The dock crew is building a pallet..."; ArrowTarget = Dock.Zone.transform.position; break;
-            case TutStep.StorePallet: Code("02", cBulk); Hint = "Store the pallet in bulk storage"; ArrowTarget = Bulk.Zone.transform.position; break;
-            case TutStep.GrabCartons: Code("02", cBulk); Hint = "Break it down: grab cartons"; ArrowTarget = Bulk.Zone.transform.position; break;
-            case TutStep.Restock: Code("03", cBack); Hint = "Restock the rack from the back"; ArrowTarget = Rack.Back.transform.position; break;
-            case TutStep.Pick: Code("04", cRack); Hint = "Pick orders at the rack front"; ArrowTarget = Rack.Front.transform.position; break;
-            case TutStep.DropTotes: Code("05A", cDrop); Hint = "Drop totes on the infeed belt"; ArrowTarget = Pack.DropZone.transform.position; break;
-            case TutStep.Pack: Code("05B", cPack); Hint = "Stand at the packing table to pack"; ArrowTarget = Pack.PackZone.transform.position; break;
-            case TutStep.TakeParcels: Code("05C", cCart); Hint = "Take the packed boxes from the cart"; ArrowTarget = Pack.CartZone.transform.position; break;
-            case TutStep.Sort: Code("06A", cSort); Hint = "Drop boxes at the sorter"; ArrowTarget = Sort.DropZone.transform.position; break;
-            case TutStep.TakeBin: Code("06B", cCart); Hint = "Forklift the fullest bin"; ArrowTarget = Sort.LiftZone.transform.position; break;
-            case TutStep.Ship: Code("07", cOut); Hint = "Ship the bin at the outbound dock"; ArrowTarget = Out.Zone.transform.position; break;
-            case TutStep.Collect: Code("$", cOut); Hint = "Get paid!"; ArrowTarget = Out.Cash.Zone.transform.position; break;
+            case TutStep.Move: Hint = hMove; break;
+            case TutStep.TakePallet: Code("01", cDock); Hint = Dock.Ready.Count > 0 ? hDock : hDockWait; ArrowTarget = Dock.Zone.transform.position; break;
+            case TutStep.StorePallet: Code("02", cBulk); Hint = hStore; ArrowTarget = Bulk.Zone.transform.position; break;
+            case TutStep.GrabCartons: Code("02", cBulk); Hint = hCartons; ArrowTarget = Bulk.Zone.transform.position; break;
+            case TutStep.Restock: Code("03", cBack); Hint = hRestock; ArrowTarget = Rack.Back.transform.position; break;
+            case TutStep.Pick: Code("04", cRack); Hint = hPick; ArrowTarget = Rack.Front.transform.position; break;
+            case TutStep.DropTotes: Code("05A", cDrop); Hint = hDrop; ArrowTarget = Pack.DropZone.transform.position; break;
+            case TutStep.Pack: Code("05B", cPack); Hint = hPack; ArrowTarget = Pack.PackZone.transform.position; break;
+            case TutStep.TakeParcels: Code("05C", cCart); Hint = hCart; ArrowTarget = Pack.CartZone.transform.position; break;
+            case TutStep.Sort: Code("06A", cSort); Hint = hSort; ArrowTarget = Sort.DropZone.transform.position; break;
+            case TutStep.TakeBin: Code("06B", cCart); Hint = hLift; ArrowTarget = Sort.LiftZone.transform.position; break;
+            case TutStep.Ship: Code("07", cOut); Hint = hShip; ArrowTarget = Out.Zone.transform.position; break;
+            case TutStep.Collect: Code("$", cOut); Hint = hCash; ArrowTarget = Out.Cash.Zone.transform.position; break;
             case TutStep.Buy:
-                var pad = pads.Count > 0 ? pads[0] : null;
-                if (pad) { Code("+", D.accent); Hint = "Stand on the pad to build"; ArrowTarget = pad.transform.position; }
+                var pad = AffordablePad();
+                if (!pad && pads.Count > 0) pad = pads[0];
+                if (!pad) break;
+                if (Money >= pad.Cost - pad.Paid) { Code("+", D.accent); Hint = hBuild; ArrowTarget = pad.transform.position; }
+                else
+                {
+                    // can't pay for it yet: the arrow shows the next job and the words say why (cash waiting on the dock keeps its own hint)
+                    var job = Player.ChooseZone(this);
+                    GuideZone(job, top);
+                    if (job != Out.Cash.Zone) Hint = hSaveUp;
+                }
                 break;
             default:
+                bool idle = Save.shipped < GuideUntil && StoodIdle();
                 var afford = AffordablePad();
-                if (afford) ArrowTarget = afford.transform.position;
-                else if (top == Item.Gaylord) { Code("07", cOut); Hint = "Ship it at the outbound dock"; ArrowTarget = Out.Zone.transform.position; }
-                else if (Rack.Stock == 0 && Orders > 5 && !HasJob(Worker.Job.Restocker)) { Code("03", cBack); Hint = "Rack's empty! Restock it from bulk"; ArrowTarget = Bulk.Slots.Count > 0 ? Bulk.Zone.transform.position : Dock.Zone.transform.position; }
+                if (PowerLeft > 0 && Save.powerUses < 3 && (top == Item.Gaylord || Sort.InBins > 0)) { Code("07", cOut); Hint = hPower; ArrowTarget = Out.Zone.transform.position; }   // the boost is on a clock: say how to use it
+                else if (afford) GuidePad(afford);
+                else if (top == Item.Gaylord) { Code("07", cOut); Hint = hShip; ArrowTarget = Out.Zone.transform.position; }
+                else if (Rack.Stock == 0 && Orders > 5 && !HasJob(Worker.Job.Restocker)) { Code("03", cBack); Hint = hEmpty; ArrowTarget = Bulk.Slots.Count > 0 ? Bulk.Zone.transform.position : Dock.Zone.transform.position; }
+                else if (idle) GuideZone(Player.ChooseZone(this), top);
                 break;
         }
         // a few tutorial steps can't happen yet: say why instead of pointing at an empty station
-        if (step == TutStep.Pick && Rack.Stock == 0 && top != Item.Carton) { Code("02", cBulk); Hint = "Grab cartons at bulk storage first"; ArrowTarget = Bulk.Zone.transform.position; }
-        if (step == TutStep.TakeParcels && Pack.Cart.Empty) { Code(Pack.OnInfeed > 0 ? "05B" : "04", Pack.OnInfeed > 0 ? cPack : cRack); Hint = Pack.OnInfeed > 0 ? "Keep packing" : "Pick more orders"; ArrowTarget = Pack.OnInfeed > 0 ? Pack.PackZone.transform.position : Rack.Front.transform.position; }
+        if (step == TutStep.Pick && Rack.Stock == 0 && top != Item.Carton) { Code("02", cBulk); Hint = "First get boxes from storage"; ArrowTarget = Bulk.Zone.transform.position; }
+        if (step == TutStep.TakeParcels && Pack.Cart.Empty && Pack.OnOutfeed == 0) { Code(Pack.OnInfeed > 0 ? "05B" : "04", Pack.OnInfeed > 0 ? cPack : cRack); Hint = Pack.OnInfeed > 0 ? "Keep packing!" : "Get more blue boxes"; ArrowTarget = Pack.OnInfeed > 0 ? Pack.PackZone.transform.position : Rack.Front.transform.position; }
+    }
+
+    // ---------------------------------------------------------------- "next job" helper
+    // After training, a player who stands still doing nothing for 3 seconds gets the arrow and a hint for the next useful job
+    // (the same answer the autoplay bot walks to). It stays up while they walk there and drops once they do some work.
+    // Gone for good after GuideUntil boxes: by then they know the floor.
+    const int GuideUntil = 100;
+    float idleT; bool guideOn; int idleHands; double idleMoney;
+    bool StoodIdle()
+    {
+        int hands = Player.Stack.Count;
+        // work = hands or wallet changed (picking, dropping, paying a pad, collecting cash), or packing at the table
+        bool worked = hands != idleHands || Save.money != idleMoney || Pack.Packing && Pack.PackZone.PlayerIn;
+        idleHands = hands; idleMoney = Save.money;
+        if (worked) { idleT = 0; guideOn = false; }
+        else if (UI.I.Blocking || Player.Velocity.sqrMagnitude > 0.04f || TerminalZone && TerminalZone.PlayerIn) idleT = 0;   // walking, reading a card or shopping isn't idling
+        else if ((idleT += Time.deltaTime) >= 3f) guideOn = true;
+        return guideOn;
+    }
+
+    Pad padHintFor; string padHint;   // "Build: HIRE PACKER", made once per pad rather than every frame
+    void GuidePad(Pad p)
+    {
+        if (!ReferenceEquals(padHintFor, p)) { padHintFor = p; padHint = "Build: " + p.Label; }
+        Code("+", D.accent); Hint = padHint; ArrowTarget = p.transform.position;
+    }
+
+    // Chip, hint and arrow for a station zone. Leaves everything alone when there's nothing to say:
+    // no zone, the player is already standing on it, or it's the bot's "wait at the table" fallback.
+    void GuideZone(Zone z, Item? top)
+    {
+        if (!z || z.PlayerIn) return;
+        // never send the player to a station that can't take what they hold: point at what unblocks it
+        if (z == Pack.DropZone && Pack.OnInfeed >= Pack.InfeedCap && !Pack.Jammed) { if (Pack.PackerBot) return; z = Pack.PackZone; if (z.PlayerIn) return; }
+        string h;
+        if (z == Out.Zone) { Code("07", cOut); h = hShip; }
+        else if (z == Sort.DropZone) { Code("06A", cSort); h = hSort; }
+        else if (z == Pack.DropZone) { Code("05A", cDrop); h = hDrop; }
+        else if (z == Rack.Back) { Code("03", cBack); h = hRestock; }
+        else if (z == Bulk.Zone) { Code("02", cBulk); h = top == Item.Pallet ? hStore : hCartons; }
+        else if (z == Out.Cash.Zone) { Code("$", cOut); h = hCash; }
+        else if (z == Pack.PackZone) { if (Pack.OnInfeed == 0 || Pack.PackerBot) return; Code("05B", cPack); h = hPack; }
+        else if (z == Sort.LiftZone) { Code("06B", cCart); h = hLift; }
+        else if (z == Pack.CartZone) { Code("05C", cCart); h = hCart; }
+        else if (z == Rack.Front) { Code("04", cRack); h = hPick; }
+        else if (z == Dock.Zone) { Code("01", cDock); h = hDock; }
+        else return;   // a pad or the upgrade terminal: those have their own arrows
+        Hint = h; ArrowTarget = z.transform.position;
     }
 
     // ======================================================================
@@ -984,11 +1388,17 @@ public class Game : MonoBehaviour
     {
         float dt = Time.deltaTime;
         if (Input.GetMouseButtonDown(0) || Input.touchCount > 0 || Input.anyKeyDown) Sfx.I.StartMusic();
+        if (Mobile.Native && Input.GetKeyDown(KeyCode.Escape)) UI.I.Back();   // Android back button
         if (launching) return;
         UpdateOrders(dt);
+        if (blockedAt && !blockedAt.PlayerIn) blockedAt = null;
         UpdateGuidance();
         UpdateQuest();
-        if (PowerLeft > 0) PowerLeft = Mathf.Max(0, PowerLeft - dt); else if (PowerCooldown > 0) PowerCooldown -= dt;
+        UpdateDaily(dt);
+        if (dailyQuietT > 0) dailyQuietT -= Time.unscaledDeltaTime;
+        if (offlineOwed > 0 && !UI.I.Blocking) ShowOffline();
+        if (dailyShownOn != Today && DailyReady && !UI.I.Blocking) { dailyShownOn = Today; if (StreakAtRisk) OfferStreakSave(); else OpenDaily(); }
+        if (PowerLeft > 0) { PowerLeft = Mathf.Max(0, PowerLeft - dt); if (PowerLeft <= 0) Sfx.I.PowerDown(); } else if (PowerCooldown > 0) PowerCooldown -= dt;
 
         if (AutoPlay && TerminalZone && TerminalZone.PlayerIn && (autoBuyT -= dt) <= 0)
         {
@@ -1004,7 +1414,14 @@ public class Game : MonoBehaviour
 
         AdaptQuality();
         rateT += dt;
-        if (rateT >= 1f) { Save.rate = Save.rate * 0.97 + earnedThisSecond / rateT * 0.03; earnedThisSecond = 0; rateT = 0; }
+        if (rateT >= 1f)
+        {
+            double per = earnedThisSecond / rateT;
+            if (Save.rateSlow <= 0) Save.rateSlow = Save.rate;   // an older save: start the slow average where the fast one is
+            Save.rate = Save.rate * 0.97 + per * 0.03;           // ~33 seconds: the HUD readout
+            Save.rateSlow += (per - Save.rateSlow) / 180;        // ~3 minutes: steadies LumpRate
+            earnedThisSecond = 0; rateT = 0;
+        }
         saveT += dt;
         if (saveT > (dirty ? 3f : 6f)) { saveT = 0; Persist(); }
         if (Dev && Application.absoluteURL.Contains("cheat=1") && Input.GetKeyDown(KeyCode.M)) AddMoney(1000 * DepotMult, true);
@@ -1023,9 +1440,47 @@ public class Game : MonoBehaviour
         WebBridge.Event("quality_drop", (int)fps);
     }
 
+    // ---------------------------------------------------------------- camera
+    // The follow camera plus three small moments, all gentle and none of them ever in the player's way:
+    //   CamKick  a nudge of a few pixels that is gone in ~0.15 s (a bin going out)
+    //   Glance   a build finished near the edge of the screen: the view leans toward it for ~0.6 s and comes back; any input cancels it
+    //   the fade a new depot opens behind a short fade to its sky colour (NextDepotSeq), never a hard cut
+    Vector3 camBase, camFocus;        // the smoothed follow position (kick and glance never feed back into it) and the point it frames
+    bool camSnap;
+    float camKick;
+    float lookT = -1f; Vector3 lookShift;
+    const float LookIn = 0.4f, LookHold = 0.25f, LookOut = 0.45f, LookReach = 3.5f;
+    float fadeA; bool fadeRising; int fadeHold; Color fadeColor;
+    const float FadeIn = 0.55f;
+    Canvas fadeCanvas; UnityEngine.UI.Image fadeImg;
+
+    // A tiny one-shot nudge (world units at the floor; 0.08 is about ten pixels on a phone). Several at once don't add up.
+    public void CamKick(float amount = 0.08f)
+    {
+        if (launching) return;
+        camKick = Mathf.Clamp(amount, camKick, 0.3f);
+    }
+
+    // a hand on the controls: the stick (touch or mouse drag), a key, or the autoplay bot walking
+    bool HandsOn => UI.I.Joy.sqrMagnitude > 0.0001f || Input.touchCount > 0 || Input.anyKey || AutoPlay && Player.Velocity.sqrMagnitude > 0.04f;
+
+    // Lean the view toward something that was just built, but only if it isn't comfortably on screen already,
+    // and never while the player is steering.
+    void Glance(Vector3 at)
+    {
+        if (restoring || launching || !Player || UI.I.Blocking || HandsOn) return;
+        var v = Cam.WorldToViewportPoint(at + Vector3.up * 0.8f);
+        if (v.z > 0 && v.x > 0.16f && v.x < 0.84f && v.y > 0.22f && v.y < 0.84f) return;   // the HUD covers more at the bottom than at the top
+        var to = at - camFocus; to.y = 0;
+        lookShift = Vector3.ClampMagnitude(to * 0.6f, LookReach);   // far enough to bring it in, never a whip pan
+        lookT = 0f;
+    }
+
     void LateUpdate()
     {
+        StepFade();
         if (!Player || launching) return;
+        float dt = Time.deltaTime;
         float aspect = (float)Screen.width / Mathf.Max(1, Screen.height);
         // landscape shows nearly the whole floor; portrait (phones) frames the player's part of it and follows closely
         float t = Mathf.InverseLerp(0.46f, 1.4f, aspect);
@@ -1033,10 +1488,52 @@ public class Game : MonoBehaviour
         var p = Player.transform.position;
         var focus = new Vector3(Mathf.Clamp(p.x * follow, -Mathf.Lerp(9.5f, 6f, t), Mathf.Lerp(9.5f, 6f, t)), 0,
             Mathf.Clamp(-0.6f + (p.z + 0.6f) * follow, Mathf.Lerp(-1.8f, -5f, t), Mathf.Lerp(5.5f, 3.5f, t)));
-        var off = Quaternion.Euler(Sign.Pitch, 0, 0) * Vector3.back * dist;
-        var want = focus + off;
-        Cam.transform.position = Vector3.Lerp(Cam.transform.position, want, 1f - Mathf.Exp(-Time.deltaTime * 6f));
-        Cam.transform.rotation = Quaternion.Euler(Sign.Pitch, 0, 0);
+        camFocus = focus;
+        if (lookT >= 0f)
+        {
+            lookT += dt;
+            // any input hands the view straight back: the target returns at once and the follow smoothing below carries the camera home
+            if (HandsOn || UI.I.Blocking || lookT >= LookIn + LookHold + LookOut) lookT = -1f;
+            else
+            {
+                float w = lookT < LookIn ? lookT / LookIn : lookT < LookIn + LookHold ? 1f : 1f - (lookT - LookIn - LookHold) / LookOut;
+                focus += lookShift * (w * w * (3f - 2f * w));
+            }
+        }
+        var rot = Quaternion.Euler(Sign.Pitch, 0, 0);
+        var want = focus + rot * Vector3.back * dist;
+        if (camSnap) { camSnap = false; camBase = want + Vector3.up * 2f; }
+        camBase = Vector3.Lerp(camBase, want, 1f - Mathf.Exp(-dt * 6f));
+        if (camKick > 0f) camKick = camKick < 0.002f ? 0f : camKick * Mathf.Exp(-dt * 20f);   // 5% left after 0.15 s
+        Cam.transform.position = camBase + rot * Vector3.down * camKick;
+        Cam.transform.rotation = rot;
+    }
+
+    // The full-screen fade: a plain image on its own overlay canvas above the HUD, with no raycaster, so it never takes a touch.
+    // NextDepotSeq raises fadeA; from there this lowers it again, on unscaled time, so it can never be left up.
+    void StepFade()
+    {
+        if (fadeA <= 0f) return;   // the usual case: nothing to do, nothing drawn
+        if (!fadeRising)
+        {
+            if (fadeHold > 0) fadeHold--;
+            else fadeA = Mathf.Max(0f, fadeA - Mathf.Min(Time.unscaledDeltaTime, 0.05f) / FadeIn);
+        }
+        float a = UI.I.Paused ? 0f : fadeA * fadeA * (3f - 2f * fadeA);   // the pause menu is never hidden behind it
+        if (a <= 0f) { if (fadeCanvas) fadeCanvas.enabled = false; return; }
+        if (!fadeCanvas)
+        {
+            var go = new GameObject("Fade", typeof(RectTransform));
+            fadeCanvas = go.AddComponent<Canvas>();
+            fadeCanvas.renderMode = RenderMode.ScreenSpaceOverlay; fadeCanvas.sortingOrder = 1000;
+            var img = new GameObject("cover", typeof(RectTransform));
+            img.transform.SetParent(go.transform, false);
+            var rt = (RectTransform)img.transform; rt.anchorMin = Vector2.zero; rt.anchorMax = Vector2.one; rt.offsetMin = rt.offsetMax = Vector2.zero;
+            fadeImg = img.AddComponent<UnityEngine.UI.Image>(); fadeImg.raycastTarget = false;
+        }
+        fadeCanvas.enabled = true;
+        if (fadeImg.color != fadeColor) fadeImg.color = fadeColor;
+        fadeImg.canvasRenderer.SetAlpha(a);
     }
 
     // dev: SendMessage("Game", "DevLog", "")
@@ -1055,11 +1552,23 @@ public class Game : MonoBehaviour
         UI.I.FloatText(Player.transform.position + Vector3.up * 2.8f, msg, Color.white, 40);
     }
 
+    // Says why a station won't hand anything over, once per visit to its zone.
+    Zone blockedAt;
+    public void Blocked(Zone z, string why)
+    {
+        if (blockedAt == z) return;
+        blockedAt = z;
+        Toast(why);
+    }
+
     public void Burst(Vector3 pos, Color c) => StartCoroutine(BurstRing(pos, c));
+
+    readonly Stack<MeshRenderer> burstPool = new Stack<MeshRenderer>();   // rings are reused: one fires on every build, hire and Power Pack
 
     IEnumerator BurstRing(Vector3 pos, Color c)
     {
-        var ring = Kit.FloorQuad("burst", Kit.Ring, c, 0.5f, null, pos, 0.05f);
+        MeshRenderer ring = null; while (burstPool.Count > 0 && !ring) ring = burstPool.Pop();
+        if (ring) { ring.transform.position = pos + Vector3.up * 0.05f; ring.gameObject.SetActive(true); } else ring = Kit.FloorQuad("burst", Kit.Ring, c, 0.5f, null, pos, 0.05f);
         float k = 0;
         while (k < 1f)
         {
@@ -1068,8 +1577,7 @@ public class Game : MonoBehaviour
             ring.sharedMaterial.color = Kit.A(c, 1f - k);
             yield return null;
         }
-        Destroy(ring.sharedMaterial);
-        Destroy(ring.gameObject);
+        ring.gameObject.SetActive(false); burstPool.Push(ring);
     }
 
     IEnumerator PopIn(Transform t)
