@@ -37,6 +37,7 @@ public class SaveData
     public int videos, offerVideos, offerDay;   // videos watched by choice, and when NO ADS was last offered
     public int powerUses;     // Power Pack activations: the first is free, the first few come with a hint
     public double rateSlow;   // income per second over ~3 minutes (0 = not known yet): steadies the lump rewards
+    public MetaData meta = new MetaData();   // depot level, skills, trophies, weekly goals (Meta.cs)
 }
 
 // ORBIT DEPOT: run a fulfilment floor on a space station. Receive, store, restock, pick, pack, sort, ship.
@@ -139,15 +140,15 @@ public partial class Game : MonoBehaviour
     public double BillValue => 5 * DepotMult;
     public bool AutoBank => Save.done.Contains("autobank");
     bool Express => Save.done.Contains("express");
-    public double BoxPrice => 8 * DepotMult * (1 + 0.2 * Save.lvProfit) * (PowerLeft > 0 ? 2 : 1) * (Express ? 1.25 : 1) * (RushLeft > 0 ? 1.5 : 1);
-    public float MoveSpeed => 4.6f * (1f + 0.1f * Save.lvSpeed);
-    public int Capacity => 4 + 2 * Save.lvCap;
-    public float StaffSpeed => 1f + 0.2f * Save.lvStaff;
+    public double BoxPrice => 8 * DepotMult * (1 + 0.2 * Save.lvProfit) * (PowerLeft > 0 ? 2 : 1) * (Express ? 1.25 : 1) * (RushLeft > 0 ? 1.5 : 1) * Meta.PayMult;
+    public float MoveSpeed => 4.6f * (1f + 0.1f * Save.lvSpeed) * Meta.WalkMult;
+    public int Capacity => 4 + 2 * Save.lvCap + Meta.CarryBonus;
+    public float StaffSpeed => (1f + 0.2f * Save.lvStaff) * Meta.CrewMult;
     public float CrewSpeed => Save.done.Contains("crew2") ? 1.7f : 1f;
     public int TruckBonus => Save.done.Contains("crew2") ? 4 : 0;
-    public float TruckInterval => Save.done.Contains("crew2") ? 7f : 12f;
+    public float TruckInterval => (Save.done.Contains("crew2") ? 7f : 12f) / Meta.TruckMult;
     public float PickTime => 0.42f;
-    public float PackSpeed => 1.15f * (PowerLeft > 0 ? 2f : 1f);
+    public float PackSpeed => 1.15f * (PowerLeft > 0 ? 2f : 1f) * Meta.PackMult;
     public float SortTime => 0.32f;
     public int Orders;
     public float RushLeft;
@@ -192,8 +193,9 @@ public partial class Game : MonoBehaviour
         var url = Application.absoluteURL;
         Dev = url.Contains("dev=1") && (url.Contains("://localhost") || url.Contains("://127.0.0.1"));
         DevCam.Install(Dev);
-        AutoPlay = url.Contains("bot=1");
+        AutoPlay = url.Contains("bot=1") || TestSave != null;
         if (Dev && url.Contains("fresh=1")) Save = new SaveData();
+        Meta.Init();
         var sm = System.Text.RegularExpressions.Regex.Match(url, @"speed=(\d+)");
         if (Dev && sm.Success) Time.timeScale = Mathf.Clamp(int.Parse(sm.Groups[1].Value), 1, 8);
         gameObject.AddComponent<Sfx>();
@@ -225,6 +227,7 @@ public partial class Game : MonoBehaviour
     {
         SaveData a = Parse(PlayerPrefs.GetString("od_save", "")), b = Parse(WebBridge.LoadMirror("od_save"));
         Save = a == null ? b : b == null ? a : (b.last > a.last ? b : a);
+        if (TestSave != null) Save = Parse(TestSave);
         if (Save == null) Save = new SaveData();
         hadSave = Save.lifetime > 0 || Save.done.Count > 0 || Save.depot > 0;
     }
@@ -241,6 +244,7 @@ public partial class Game : MonoBehaviour
         Snapshot();
         Save.last = DateTimeOffset.UtcNow.ToUnixTimeSeconds();
         var json = JsonUtility.ToJson(Save);
+        if (TestSave != null) { TestSave = json; dirty = false; return; }
         PlayerPrefs.SetString("od_save", json);
         PlayerPrefs.Save();
         WebBridge.SaveMirror("od_save", json);
@@ -352,7 +356,7 @@ public partial class Game : MonoBehaviour
         if (Save.last <= 0 || Save.rate <= 0) return false;
         double away = DateTimeOffset.UtcNow.ToUnixTimeSeconds() - Save.last;
         if (away < 90) return false;
-        double amount = Math.Floor(LumpRate * Math.Min(away, 3 * 3600) * 0.35);
+        double amount = Math.Floor(LumpRate * Math.Min(away, Meta.OfflineHours * 3600) * Meta.OfflineShare);
         if (amount < 5) return false;
         offlineOwed += amount; offlineAway += away;
         return true;
@@ -408,6 +412,7 @@ public partial class Game : MonoBehaviour
     {
         bool first = Save.dailyDay == 0;
         Save.dailyDay = Today; Save.dailyStreak = slot;
+        Meta.OnDay();
         AddMoney(amount, true, true);
         if (slot == 6) PowerLeft = Mathf.Max(PowerLeft, DailyPowerSecs);
         Sfx.I.Claim();
@@ -422,12 +427,12 @@ public partial class Game : MonoBehaviour
         }
     }
 
-    // Local reminders: the crew's offline earnings hit their 3-hour cap, and the next daily reward.
+    // Local reminders: the crew's offline earnings hit their cap (3 to 6 hours), and the next daily reward.
     void ScheduleReminders()
     {
         Mobile.CancelNotifications();
         if (Save.tut < (int)TutStep.Done) return;
-        if (Save.rate > 0) Mobile.Notify("dock", "The outbound dock is full!", "Your crew at " + DepotName + " shipped for 3 hours while you were away. Come collect the cash.", 3 * 3600);
+        if (Save.rate > 0) Mobile.Notify("dock", "The outbound dock is full!", "Your crew at " + DepotName + " shipped for " + Meta.OfflineHours + " hours while you were away. Come collect the cash.", Meta.OfflineHours * 3600);
         NotifyComeback();
         if (!DailyUnlocked) return;   // no "reward is ready" for a card that can't open yet
         var now = DateTime.Now;
@@ -479,12 +484,12 @@ public partial class Game : MonoBehaviour
         if (PowerFree) { WebBridge.Event("power_free"); GrantPower(75f, 180f); return; }   // same boost a video gives, straight away
         void Watch() => Rewarded("ad_power", ok => { if (ok) GrantPower(75f, 180f); });
         if (WebBridge.AdFree) { Watch(); return; }
-        UI.I.Confirm("POWER PACK", "2× packing and 2× pay for 75 seconds.", "NO THANKS", null, "POWER UP", Watch);   // a video only ever follows a tap
+        UI.I.Confirm("POWER PACK", "2× packing and 2× pay for " + (75 + Meta.PowerSecs) + " seconds.", "NO THANKS", null, "POWER UP", Watch);   // a video only ever follows a tap
     }
 
     void GrantPower(float secs, float cooldown)
     {
-        PowerLeft = secs; PowerCooldown = cooldown;
+        PowerLeft = secs + Meta.PowerSecs; PowerCooldown = cooldown;
         Save.powerUses++; dirty = true;
         Sfx.I.LevelUp();
         Burst(Power.transform.position, Kit.Hex("#ff5c9a"));
@@ -1132,6 +1137,7 @@ public partial class Game : MonoBehaviour
         Tutorial(TutStep.Buy);
         NavGrid.MarkDirty();
         Progress(MissionType.Buy);
+        if (pad.Id != "newdepot") Meta.OnPad(hire);
         WebBridge.Event("unlock_" + pad.Id, (int)Math.Min(int.MaxValue, pad.Cost));
         RefreshPads();
         Persist();
@@ -1165,7 +1171,7 @@ public partial class Game : MonoBehaviour
         try
         {
             Save.depot++; Save.opened++;
-            Save.money = 0; Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
+            Save.money = Meta.StartCash(Save.depot); Save.done.Clear(); Save.padIds.Clear(); Save.padPaid.Clear();
             Save.lvSpeed = Save.lvCap = Save.lvProfit = Save.lvStaff = 0;
             Save.quest = 0; Save.pShipped = 0; Save.pEarned = 0;
             Save.rate = Save.rateSlow = 0; earnedThisSecond = 0; rateT = 0;   // income starts from nothing here: a break right now can't pay at the old depot's rate
@@ -1183,6 +1189,7 @@ public partial class Game : MonoBehaviour
             launching = false; fadeA = 1f; fadeRising = false; fadeHold = 2;
             camSnap = true; camKick = 0; lookT = -1f;   // the camera starts just above its place in the new depot rather than swooping down from the launch
         }
+        Meta.OnDepot();
         Sfx.I.Unlock();
         Haptic.Heavy();
         UI.I.Celebrate("NEW DEPOT", D.name, "Every box ships for 4x more here", D.accent);
@@ -1223,6 +1230,7 @@ public partial class Game : MonoBehaviour
         if (v >= goal)
         {
             Save.quest++;
+            Meta.OnQuest();
             // straight into the wallet (the cash pile is often off-screen), as a lump sum so it can't spike the income readout
             AddMoney(reward, true, true);
             Sfx.I.QuestDone();
@@ -1246,12 +1254,12 @@ public partial class Game : MonoBehaviour
         if (orderT <= 0 && Orders < 40) { orderT = gap * UnityEngine.Random.Range(0.8f, 1.2f); Orders++; }
 
         if (Save.tut < (int)TutStep.Done || launching) return;
-        if (RushLeft > 0) { RushLeft -= dt; if (RushLeft <= 0) { RushLeft = 0; Sfx.I.RushEnd(); } return; }
+        if (RushLeft > 0) { RushLeft -= dt; if (RushLeft <= 0) { RushLeft = 0; Sfx.I.RushEnd(); Meta.OnPeakOver(); } return; }
         rushT -= dt;
         if (rushT <= 0 && StaffCount >= 2)
         {
             rushT = UnityEngine.Random.Range(160f, 230f);
-            RushLeft = 45f;
+            RushLeft = Meta.PeakSecs;
             Sfx.I.Rush();
             UI.I.FloatText(Player.transform.position + Vector3.up * 3f, "PEAK SEASON!  2× ORDERS · 1.5× PAY", Kit.Hex("#FF7A59"), 56);
             WebBridge.Event("peak_season");
@@ -1408,6 +1416,7 @@ public partial class Game : MonoBehaviour
             {
                 AddMoney(-c, false);
                 if (k == 0) Save.lvSpeed++; else if (k == 1) Save.lvCap++; else if (k == 2) Save.lvProfit++; else Save.lvStaff++;
+                Meta.OnUpgrade();
                 Sfx.I.LevelUp();
             }
         }

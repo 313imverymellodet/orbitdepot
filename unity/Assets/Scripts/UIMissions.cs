@@ -10,13 +10,13 @@ public partial class UI
 
     void BuildDailyButtons()
     {
-        // the right-hand column: pause at -72, DAILY at -204, SUPPLY DROP at -336, each 124 x 112 with 20 between (132 apart, so the 124 tap areas never touch)
+        // the right-hand column: pause at -72, DAILY at -204, LEVEL at -336 (UIMeta.cs), SUPPLY DROP at -468, each 124 x 112 with 20 between (132 apart, so the 124 tap areas never touch)
         dailyBtn = (RectTransform)Button(hud, "DAILY", new Vector2(1, 1), new Vector2(-92, -204), new Vector2(124, 112), Kit.A(Panel, 0.95f), Color.white, OpenMissions, out var dt).transform;
         dt.fontSize = 30;
         var badge = Img(dailyBtn, HudArt.Disc, new Vector2(1, 1), new Vector2(-8, -14), new Vector2(48, 48)); badge.color = Kit.Hex("#ff3b4e");   // the button grew 6 upward: the badge stays where it was, clear of the pause button
         dailyBadge = badge.rectTransform;
         dailyCount = Txt(dailyBadge, "", 28, new Vector2(.5f, .5f), Vector2.zero, Color.white, TextAnchor.MiddleCenter, 48);
-        dropBtn = (RectTransform)Button(hud, "SUPPLY\nDROP", new Vector2(1, 1), new Vector2(-92, -336), new Vector2(124, 112), Gold, Ink, () => Game.I.OpenDrop(), out var pt).transform;
+        dropBtn = (RectTransform)Button(hud, "SUPPLY\nDROP", new Vector2(1, 1), new Vector2(-92, -468), new Vector2(124, 112), Gold, Ink, () => Game.I.OpenDrop(), out var pt).transform;
         pt.fontSize = 28; pt.rectTransform.sizeDelta = new Vector2(124, 112);
     }
 

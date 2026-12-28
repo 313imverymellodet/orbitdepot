@@ -129,11 +129,11 @@ public partial class UI : MonoBehaviour
     }
 
     // A dark glass panel with a drop shadow and a coloured rim.
-    RectTransform PanelBox(Transform p, Vector2 anchor, Vector2 pos, Vector2 size, Color rim, float alpha = 0.9f)
+    RectTransform PanelBox(Transform p, Vector2 anchor, Vector2 pos, Vector2 size, Color rim, float alpha = 0.9f, Color? fill = null)
     {
         var rt = Rect("panel", p, anchor, pos, size);
         var sh = Sliced(rt, HudArt.Round, new Color(0, 0, 0, 0.4f), -6); sh.rectTransform.anchoredPosition = new Vector2(0, -6);
-        Sliced(rt, HudArt.Round, Kit.A(Panel, alpha));
+        Sliced(rt, HudArt.Round, fill ?? Kit.A(Panel, alpha));
         Sliced(rt, HudArt.Rim, rim);
         return rt;
     }
@@ -247,6 +247,7 @@ public partial class UI : MonoBehaviour
         objText.rectTransform.pivot = new Vector2(0, .5f);
 
         BuildDailyButtons();
+        BuildLevelButton();
 
         // objective arrow
         arrowRt = Rect("arrow", fx == null ? hud : hud, Vector2.zero, Vector2.zero, new Vector2(96, 96));
@@ -449,6 +450,7 @@ public partial class UI : MonoBehaviour
             {
                 k += Time.unscaledDeltaTime;
                 float pop = Mathf.Clamp01(k / 0.35f), fade = Mathf.Clamp01((2.6f - k) / 0.35f);
+                rt.SetAsLastSibling();   // crew chatter that starts meanwhile goes behind the banner
                 rt.localScale = Vector3.one * Kit.EaseOutBack(pop) * Mathf.Lerp(0.9f, 1f, fade);
                 rt.anchoredPosition = new Vector2(0, 380 + (1f - fade) * 60f);
                 foreach (var g in rt.GetComponentsInChildren<Graphic>()) { var col = g.color; if (g != glow && g != shine) g.canvasRenderer.SetAlpha(fade); }
@@ -512,7 +514,7 @@ public partial class UI : MonoBehaviour
     public void CloseModal()
     {
         if (modal) Destroy(modal.gameObject);
-        modal = null; upgrades = null; modalBack = null;
+        modal = null; upgrades = null; progress = null; modalBack = null;
         upgradeRefresh.Clear();
     }
 
@@ -564,7 +566,7 @@ public partial class UI : MonoBehaviour
                 double c = r.cost();
                 if (g.Money < c) { Sfx.I.Deny(); return; }
                 g.AddMoney(-c, false);
-                r.buy(); g.Progress(MissionType.Buy);
+                r.buy(); g.Progress(MissionType.Buy); Meta.OnUpgrade();
                 g.Persist();
                 Sfx.I.LevelUp(); Haptic.Medium();
                 pop = 1f;
@@ -769,6 +771,7 @@ public partial class UI : MonoBehaviour
 
         foreach (var a in upgradeRefresh) a();
         RefreshDailyButtons();
+        UpdateLevelButton(udt);
     }
 
     float tagScale = 1f;

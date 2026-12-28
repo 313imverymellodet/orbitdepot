@@ -679,7 +679,7 @@ public class BulkStorage : MonoBehaviour
         var p = Game.I.Player;
         if (Zone.PlayerIn)
         {
-            if (!p.Stack.Empty && p.Stack.TopType == Item.Pallet) { if (Store(p.Stack, p)) Game.I.Tutorial(TutStep.StorePallet); }
+            if (!p.Stack.Empty && p.Stack.TopType == Item.Pallet) { if (Store(p.Stack, p)) { Meta.OnPallet(); Game.I.Tutorial(TutStep.StorePallet); } }
             else
             {
                 TakeCarton(p.Stack, p);
@@ -883,7 +883,7 @@ public class PackLine : MonoBehaviour
                 Sfx.I.Tape();
                 Fx.Puff(OutA);
                 if (boss) Haptic.Medium();
-                Game.I.Save.packed++; Game.I.Progress(MissionType.Pack);
+                Game.I.Save.packed++; Game.I.Progress(MissionType.Pack); Meta.OnPack();
             }
         }
         else packT = Mathf.Max(0, packT - dt * 0.5f);
@@ -1028,7 +1028,7 @@ public class Sorter : MonoBehaviour
                 {
                     ItemPool.Release(Item.Parcel, t);
                     inFlight[bin] = Mathf.Max(0, inFlight[bin] - 1);
-                    load.Set(load.Count + 1);
+                    if (load) load.Set(load.Count + 1);   // the floor may have been rebuilt for a new depot while the box was in the air
                 });
                 armSwing = 1f;
                 Sfx.I.Scan(false);   // the arm beeps all day: a climbing run would sit at the top note
@@ -1190,6 +1190,7 @@ public class OutboundDock : MonoBehaviour
         Cash.Deposit(pay, bay + Vector3.up);
         Game.I.Save.shipped += boxes;
         Game.I.Shipped(boxes, pay);
+        Meta.OnShip(boxes, who, Game.I.RushLeft > 0);
         loaded++;
         Sfx.I.Register();
         Fx.Coins(bay + Vector3.up, 4 + boxes);

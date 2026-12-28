@@ -95,6 +95,7 @@ public partial class Game
     {
         if (i >= MissionCount || !MissionDone(i) || Save.mClaimed[i]) return;
         Save.mClaimed[i] = true;
+        Meta.OnMission();
         AddMoney(amount, true, true);
         ClaimFeel();
         WebBridge.Event("mission_" + (MissionType)Save.mKind[i]);
@@ -133,7 +134,7 @@ public partial class Game
     public void OpenDrop()
     {
         if (!DropReady || UI.I.Blocking) return;
-        double amount = Math.Round(Math.Max(40 * DepotMult, LumpPerMin));
+        double amount = Math.Round(Math.Max(40 * DepotMult, LumpPerMin) * Meta.DropMult);
         void Take(int mult)
         {
             if (!DropReady) return;
@@ -142,6 +143,7 @@ public partial class Game
             Sfx.I.Claim();
             Toast("+" + Kit.Money(amount * mult));
             Progress(MissionType.Drop);
+            Meta.OnCrate();
         }
         string body = "A passing freighter left a crate on your dock.\nInside: " + Kit.Money(amount) + ".";
         if (WebBridge.AdsAvailable)

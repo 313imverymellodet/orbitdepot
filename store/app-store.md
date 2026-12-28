@@ -76,6 +76,19 @@ idle,tycoon,delivery,factory,logistics,simulator,manager,cargo,boxes,arcade,truc
 
 **Copyright:** `2026 Mello Vibes Games`
 
+**What's New in This Version** (1.2, draft):
+```
+Your work adds up now:
+• Depot levels: every box you ship earns XP, and every level gives you a reward
+• 12 skills to learn: walk faster, carry more, speed up your crew, earn longer while you're away
+• 18 trophies in bronze, silver and gold. Every medal raises your pay for good
+• Three big goals every week
+• Levels, skills and trophies stay with you when you open a new depot
+• Already playing? Everything you've done so far counts, and your rewards are waiting under LEVEL
+```
+
+**Review notes to add for 1.2:** The LEVEL button (right side, under DAILY) appears a few minutes after the guided first shift. It opens depot levels, skills, trophies and weekly goals. Everything there is earned by playing: nothing is sold, no ads are shown, and there are no random rewards.
+
 **What's New in This Version** (1.1.1):
 ```
 • Fixed: you could get stuck holding a pallet when storage was full. Now you can always put down what you're carrying
