@@ -17,7 +17,7 @@ public static class AndroidBuild
     const string Product = "ORBIT DEPOT";
     const string FileName = "orbitdepot";
     const string Version = "1.2.0";
-    static readonly Color32 SplashBg = new Color32(7, 11, 24, 255);
+    static readonly Color32 SplashBg = new Color32(32, 38, 46, 255);
     static void PrepareScene() => DepotBuild.Setup();
 
     [MenuItem("Android/Build AAB for Google Play")]

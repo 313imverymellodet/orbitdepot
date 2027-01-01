@@ -185,7 +185,7 @@ public partial class Game : MonoBehaviour
         I = this;
         Application.targetFrameRate = -1;
         Mobile.Init();   // phones: native refresh rate (Android otherwise caps at 30), screen stays awake
-        Ads.Init();      // Play build: AdMob rewarded + the Remove Ads pass (no-op elsewhere)
+        MelloSplash.Then(Ads.Init);   // after the studio sign (the consent and tracking prompts would cover it). Play build: AdMob rewarded + the Remove Ads pass (no-op elsewhere)
         QualitySettings.shadowDistance = 45f; QualitySettings.shadowCascades = 1;
         QualitySettings.shadowResolution = ShadowResolution.Medium; QualitySettings.antiAliasing = 2;
 

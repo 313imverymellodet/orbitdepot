@@ -141,7 +141,7 @@ public static class IosBuild
             foreach (var board in new[] { "LaunchScreen-iPhone.storyboard", "LaunchScreen-iPad.storyboard" })
             {
                 var f = Path.Combine(path, board);
-                if (File.Exists(f)) File.WriteAllText(f, File.ReadAllText(f).Replace("red=\"1\" green=\"1\" blue=\"1\"", "red=\"0.02\" green=\"0.035\" blue=\"0.08\""));
+                if (File.Exists(f)) File.WriteAllText(f, File.ReadAllText(f).Replace("red=\"1\" green=\"1\" blue=\"1\"", "red=\"0.125\" green=\"0.149\" blue=\"0.18\""));
             }
         }
 
